@@ -20,6 +20,7 @@ from trader.db import init_db
 from trader.execution.kite_client import KiteGateway
 from trader.execution.session_store import SessionStore
 from trader.logging_setup import setup_logging
+from trader.ops.keepalive import start_keepalive
 from trader.ops.kill_switch import KillSwitch
 from trader.ops.pipeline import TradingPipeline
 from trader.ops.scheduler import refresh_news
@@ -67,6 +68,7 @@ def create_app(
         start_paper_loop = os.getenv("PAPER_SESSION_ENABLED", "true").lower() not in {"0", "false", "no"}
     if start_paper_loop and settings.paper.enabled:
         paper.start_background()
+    start_keepalive()
 
     def authed(request: Request, credentials: HTTPBasicCredentials | None = Depends(security)) -> bool:
         if request.session.get("user") == settings.env.dashboard_username:

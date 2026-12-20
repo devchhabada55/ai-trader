@@ -37,7 +37,7 @@ Paper trading needs an always-on process. Use two Render services:
 - **trader-phone**: free static site. Open this on your phone.
 - **trader-paper**: free web service for now. This runs the paper loop and serves the dashboard.
 
-Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. Paper trading can pause unless the service stays awake. Upgrade `trader-paper` to Starter and add a disk before relying on it for a full office day.
+Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. The app now pings its own public `/health` URL every 8 minutes from 08:30 to 15:45 IST so paper trading can stay awake through 15:30. After deploy, also set GitHub Actions variable `RENDER_HEALTH_URL` to `https://<trader-paper>.onrender.com/health` as a backup ping. Upgrade to Starter and add a disk before relying on stored trade history across restarts.
 
 1. Push this repo to GitHub.
 2. In Render, create a Blueprint from `render.yaml`. The current Blueprint uses the free plan.
@@ -46,6 +46,7 @@ Free web services sleep after 15 minutes without traffic, cannot attach a disk, 
 5. Set `PUBLIC_BASE_URL` to the web service URL and `STATIC_SITE_ORIGIN` to the static site URL.
 6. Put the web service URL in `static-site/config.js` as `window.PAPER_DASHBOARD_URL`.
 7. On the phone: open the static site, sign in, complete Zerodha 2FA, then leave it. Reopen anytime to see paper status.
+8. In GitHub: Settings → Secrets and variables → Actions → Variables, add `RENDER_HEALTH_URL=https://<trader-paper>.onrender.com/health`.
 
 Kite tokens expire at 06:00 IST. Log in again each morning before 09:15. Live orders stay off.
 

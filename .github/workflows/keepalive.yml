@@ -1,0 +1,21 @@
+name: Render keep-alive
+
+on:
+  schedule:
+    # 08:30-15:45 IST is 03:00-10:15 UTC. Ping every 5 minutes on weekdays.
+    - cron: "*/5 3-10 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping paper health endpoint
+        env:
+          RENDER_HEALTH_URL: ${{ vars.RENDER_HEALTH_URL }}
+        run: |
+          if [ -z "$RENDER_HEALTH_URL" ]; then
+            echo "RENDER_HEALTH_URL is not set; skip"
+            exit 0
+          fi
+          curl -fsS "$RENDER_HEALTH_URL"
