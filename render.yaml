@@ -13,7 +13,7 @@ services:
       - key: TZ
         value: Asia/Kolkata
       - key: TRADER_DATA_DIR
-        value: /var/data
+        value: /opt/render/project/src/data
       - key: DASHBOARD_HOST
         value: 0.0.0.0
       - key: LIVE_ORDERS_ENABLED

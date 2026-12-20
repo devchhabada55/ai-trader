@@ -1,6 +1,8 @@
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from trader.config import data_dir
 from trader.ops.keepalive import should_ping
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -15,3 +17,12 @@ def test_keepalive_stops_after_session_and_on_weekend():
     assert should_ping(datetime(2026, 12, 21, 8, 0, tzinfo=IST)) is False
     assert should_ping(datetime(2026, 12, 21, 16, 0, tzinfo=IST)) is False
     assert should_ping(datetime(2026, 12, 20, 11, 0, tzinfo=IST)) is False
+
+
+def test_data_dir_falls_back_when_configured_path_is_unwritable(monkeypatch, tmp_path):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("not-a-dir", encoding="utf-8")
+    monkeypatch.setenv("TRADER_DATA_DIR", str(blocked))
+    path = data_dir()
+    assert path == Path(__file__).resolve().parents[1] / "data"
+    assert path.exists()

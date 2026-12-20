@@ -16,16 +16,30 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "config" / "default.yaml"
 
 
+def _writable_dir(path: Path) -> Path | None:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return path
+    except OSError:
+        return None
+
+
 def data_dir() -> Path:
+    candidates: list[Path] = []
     override = os.getenv("TRADER_DATA_DIR")
     if override:
-        path = Path(override)
+        candidates.append(Path(override))
     elif os.getenv("TRADER_DB_PATH"):
-        path = Path(os.getenv("TRADER_DB_PATH", "")).parent
-    else:
-        path = ROOT / "data"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+        candidates.append(Path(os.getenv("TRADER_DB_PATH", "")).parent)
+    candidates.append(ROOT / "data")
+    for path in candidates:
+        ready = _writable_dir(path)
+        if ready is not None:
+            return ready
+    raise RuntimeError("No writable data directory is available")
 
 
 def db_path() -> Path:
