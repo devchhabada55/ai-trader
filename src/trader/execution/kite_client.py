@@ -83,7 +83,17 @@ class KiteGateway:
 
     def quote(self, instruments: list[str]) -> dict:
         self.require_session()
-        return dict(self._client().quote(instruments))
+        symbols = [item for item in instruments if item]
+        if not symbols:
+            raise RuntimeError("quote called with an empty instrument list")
+        try:
+            return dict(self._client().quote(symbols))
+        except TypeError as exc:
+            if "attribute name must be string" in str(exc):
+                raise RuntimeError(
+                    "Kite quote failed. Check the watchlist and that this Kite app can read market quotes."
+                ) from exc
+            raise
 
     def ltp(self, instruments: list[str]) -> dict:
         self.require_session()

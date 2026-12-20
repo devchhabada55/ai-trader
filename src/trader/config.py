@@ -12,8 +12,31 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT = Path(__file__).resolve().parents[2]
+def _project_root() -> Path:
+    here = Path(__file__).resolve()
+    candidates = [Path.cwd(), *Path.cwd().parents]
+    if len(here.parents) > 2:
+        candidates.append(here.parents[2])
+    for candidate in candidates:
+        if (candidate / "config" / "default.yaml").exists():
+            return candidate
+    return Path.cwd()
+
+
+ROOT = _project_root()
 CONFIG_PATH = ROOT / "config" / "default.yaml"
+DEFAULT_SYMBOLS = [
+    "NSE:NIFTY 50",
+    "NSE:RELIANCE",
+    "NSE:HDFCBANK",
+    "NSE:ICICIBANK",
+    "NSE:INFY",
+    "NSE:TCS",
+    "NSE:SBIN",
+    "NSE:BHARTIARTL",
+    "NSE:ITC",
+    "NSE:LT",
+]
 
 
 def _writable_dir(path: Path) -> Path | None:
@@ -139,7 +162,7 @@ class KiteLimits(BaseModel):
 class UniverseConfig(BaseModel):
     min_avg_daily_value: float = 50_000_000
     watchlist_limit: int = 40
-    default_symbols: list[str] = Field(default_factory=list)
+    default_symbols: list[str] = Field(default_factory=lambda: list(DEFAULT_SYMBOLS))
 
 
 class SetupConfig(BaseModel):

@@ -385,11 +385,13 @@ class PaperSession:
                     pos.target = float(row["target"])
 
     def _load_market(self) -> tuple[dict[str, list[Bar]], dict[str, float]]:
-        symbols = list(self.settings.universe.default_symbols)
+        symbols = [symbol for symbol in self.settings.universe.default_symbols if symbol]
+        if not symbols:
+            raise RuntimeError("watchlist is empty; config/default.yaml was not loaded")
         quotes = {}
         prices: dict[str, float] = {}
         # Quote API allows batches; stay within 1 req/s by one batch call.
-        batch = self.kite.quote(self.settings.universe.default_symbols)
+        batch = self.kite.quote(symbols)
         quotes.update(batch)
         for symbol, quote in batch.items():
             if quote.get("last_price") is not None:

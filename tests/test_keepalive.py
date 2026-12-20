@@ -19,6 +19,17 @@ def test_keepalive_stops_after_session_and_on_weekend():
     assert should_ping(datetime(2026, 12, 20, 11, 0, tzinfo=IST)) is False
 
 
+def test_installed_layout_still_loads_repo_config(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    from trader.config import DEFAULT_SYMBOLS, UniverseConfig, reload_settings
+
+    settings = reload_settings()
+    assert settings.universe.default_symbols
+    assert "NSE:INFY" in settings.universe.default_symbols
+    empty = UniverseConfig()
+    assert empty.default_symbols == DEFAULT_SYMBOLS
+
+
 def test_data_dir_falls_back_when_configured_path_is_unwritable(monkeypatch, tmp_path):
     blocked = tmp_path / "blocked"
     blocked.write_text("not-a-dir", encoding="utf-8")
