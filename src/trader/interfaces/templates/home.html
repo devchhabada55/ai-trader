@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block body %}
+<section class="card status-card">
+  <h1>{{ paper.status_title }}</h1>
+  <p>{{ paper.status_detail }}</p>
+  <p><a class="cta" href="/paper">Open live paper page</a></p>
+</section>
+<section class="grid">
+  <div class="card">
+    <h2>Kite session</h2>
+    {% if session.logged_in %}
+      <p class="ok">Logged in as {{ session.user_id }}</p>
+      <p class="muted">Expires {{ session.expires_at }}</p>
+    {% else %}
+      <p class="danger">Not logged in. Token expires at 06:00 IST.</p>
+      {% if kite_configured %}
+        <p><a class="cta" href="/kite/login">Log in with Zerodha</a></p>
+      {% else %}
+        <p class="muted">Set KITE_API_KEY and KITE_API_SECRET on the server.</p>
+      {% endif %}
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Quote</h2>
+    <form class="inline" hx-get="/quote" hx-target="#quote-box">
+      <input type="text" name="instrument" value="NSE:INFY">
+      <button type="submit">Get quote</button>
+    </form>
+    <div id="quote-box" class="muted">Paid Kite Connect is required for live quotes.</div>
+  </div>
+  <div class="card">
+    <h2>Mode</h2>
+    <p>Autonomy: <strong>{{ autonomy }}</strong></p>
+    <p>Live orders: <strong>{{ live_orders }}</strong></p>
+    <p>Paper loop clean: <strong>{{ paper_clean }}</strong></p>
+    <p>Kill switch: <strong class="{{ 'danger' if kill else 'ok' }}">{{ kill }}</strong></p>
+  </div>
+</section>
+<section class="card">
+  <h2>Safety</h2>
+  <form method="post" action="/kill">
+    <button class="kill" type="submit">Engage kill switch</button>
+  </form>
+  <form method="post" action="/kill/release" style="margin-top:8px">
+    <button type="submit">Release kill switch</button>
+  </form>
+  <p class="muted">Engage flattens paper positions and blocks new entries. Release is manual.</p>
+</section>
+{% endblock %}

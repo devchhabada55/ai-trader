@@ -1,0 +1,6 @@
+{% if error %}
+<p class="danger">{{ error }}</p>
+{% else %}
+<p><strong>{{ instrument }}</strong> LTP {{ last_price }}</p>
+<p class="muted">O {{ ohlc.open }} H {{ ohlc.high }} L {{ ohlc.low }} C {{ ohlc.close }}</p>
+{% endif %}

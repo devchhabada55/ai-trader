@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Risk{% endblock %}
+{% block body %}
+<section class="card">
+  <h2>Hard limits</h2>
+  <ul>
+    <li>Capital ₹{{ capital }}</li>
+    <li>Cash risk {{ cash_risk }}% · max {{ max_pos }} positions · 1x notional</li>
+    <li>Options: 1 lot, premium cap {{ opt_pct }}%</li>
+    <li>Daily halt {{ daily }}% · weekly {{ weekly }}% ({{ 'enabled' if weekly_enabled else 'disabled for paper' }})</li>
+    <li>Paper trades today: max 5, quality setups only</li>
+  </ul>
+</section>
+<section class="card">
+  <h2>Paper positions</h2>
+  <table>
+    <tr><th>Instrument</th><th>Qty</th><th>Avg</th></tr>
+    {% for p in paper_positions %}
+      <tr><td>{{ p.instrument }}</td><td>{{ p.quantity }}</td><td>{{ p.average_price }}</td></tr>
+    {% else %}
+      <tr><td colspan="3" class="muted">Flat</td></tr>
+    {% endfor %}
+  </table>
+  <p>Realized paper P&amp;L: {{ pnl }}</p>
+</section>
+<section class="card">
+  <h2>Pending approvals</h2>
+  {% for pid in pending %}
+    <form class="inline" method="post" action="/approve/{{ pid }}"><button type="submit">Approve {{ pid[:8] }}</button></form>
+    <form class="inline" method="post" action="/reject/{{ pid }}"><button class="danger" type="submit">Reject</button></form>
+  {% else %}
+    <p class="muted">None</p>
+  {% endfor %}
+</section>
+{% endblock %}

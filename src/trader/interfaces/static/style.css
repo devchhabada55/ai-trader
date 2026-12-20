@@ -1,0 +1,77 @@
+:root {
+  --bg: #0f1419;
+  --panel: #1a222c;
+  --text: #e7eef6;
+  --muted: #93a4b5;
+  --accent: #3d9cf0;
+  --danger: #e35d6a;
+  --ok: #3ecf8e;
+  --border: #2b3846;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  background: #121920;
+}
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+h1, h2 { margin: 0 0 12px; }
+main { padding: 16px; display: grid; gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+.status-card h1 { font-size: 1.6rem; }
+.next { background: #13202c; padding: 10px 12px; border-radius: 8px; }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); }
+.danger { color: var(--danger); }
+a, button, input[type=submit] {
+  color: white;
+  background: var(--accent);
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  text-decoration: none;
+  cursor: pointer;
+  display: inline-block;
+}
+a.cta { width: 100%; text-align: center; font-weight: 600; }
+button.danger, .kill { background: var(--danger); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 520px; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+form.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+input[type=text], input[type=password] {
+  width: 100%;
+  background: #0f1419;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 16px;
+}
+.banner {
+  padding: 10px 16px;
+  background: #2a1d12;
+  color: #ffd7a8;
+}
+@media (max-width: 640px) {
+  header { padding: 12px; }
+  nav a { padding: 8px 10px; }
+  main { padding: 12px; }
+}

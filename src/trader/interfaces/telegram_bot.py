@@ -1,0 +1,82 @@
+"""Telegram approvals. Only the whitelisted chat ID is accepted."""
+
+from __future__ import annotations
+
+import logging
+
+from trader.config import get_settings
+from trader.ops.kill_switch import KillSwitch
+from trader.ops.pipeline import TradingPipeline
+
+log = logging.getLogger(__name__)
+
+
+def chat_allowed(chat_id: str | int) -> bool:
+    expected = str(get_settings().env.telegram_chat_id).strip()
+    return bool(expected) and str(chat_id) == expected
+
+
+async def start_bot(pipeline: TradingPipeline) -> None:
+    token = get_settings().env.telegram_bot_token
+    if not token:
+        log.info("Telegram bot token not set; approvals stay on the dashboard")
+        return
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+    from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+
+    kill = KillSwitch()
+
+    async def guard(update: Update) -> bool:
+        chat = update.effective_chat
+        if not chat or not chat_allowed(chat.id):
+            if update.effective_message:
+                await update.effective_message.reply_text("Unauthorized chat.")
+            return False
+        return True
+
+    async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await guard(update):
+            return
+        await update.message.reply_text(
+            f"Kill switch: {kill.active()} | pending: {len(pipeline.pending)}"
+        )
+
+    async def cmd_kill(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await guard(update):
+            return
+        kill.engage("telegram")
+        pipeline.flatten("telegram kill")
+        await update.message.reply_text("Kill switch engaged. Working orders cancelled, positions flattened.")
+
+    async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if not query or not query.message or not chat_allowed(query.message.chat.id):
+            return
+        await query.answer()
+        action, proposal_id = (query.data or "").split(":", 1)
+        if action == "approve":
+            result = pipeline.approve(proposal_id)
+        else:
+            result = pipeline.reject(proposal_id)
+        await query.edit_message_text(str(result))
+
+    app = Application.builder().token(token).build()
+    app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(CommandHandler("kill", cmd_kill))
+    app.add_handler(CallbackQueryHandler(on_button))
+    await app.initialize()
+    await app.start()
+    log.info("Telegram bot started")
+
+
+def approval_keyboard(proposal_id: str):
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("Approve", callback_data=f"approve:{proposal_id}"),
+                InlineKeyboardButton("Reject", callback_data=f"reject:{proposal_id}"),
+            ]
+        ]
+    )

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121920">
+  <title>Paper Trader</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <section class="card">
+      <p class="muted">Phone link</p>
+      <h1>Paper trading</h1>
+      <p>This page is the always-on phone entry. The paper engine itself runs on the web service, even if your PC is off.</p>
+      <p id="dash-missing" class="danger hidden">Dashboard URL is not set yet. After the web service deploys, put that URL in config.js.</p>
+      <p><a id="open-dash" class="cta" href="#">Open paper dashboard</a></p>
+    </section>
+    <section class="card">
+      <h2>Tomorrow morning</h2>
+      <ol>
+        <li>Open this page on your phone.</li>
+        <li>Sign in with the dashboard username and password.</li>
+        <li>Tap <strong>Log in with Zerodha</strong> and finish 2FA.</li>
+        <li>Paper trading then runs on the server through the day.</li>
+        <li>Open this page again anytime to see status, trades, and P&amp;L.</li>
+      </ol>
+      <p class="muted">Kite login expires at 06:00 IST. Log in again after that, before 09:15.</p>
+    </section>
+    <section class="card">
+      <h2>Live status</h2>
+      <form id="status-form">
+        <p><input id="username" type="text" placeholder="Dashboard username" autocomplete="username" required></p>
+        <p><input id="password" type="password" placeholder="Dashboard password" autocomplete="current-password" required></p>
+        <button type="submit">Show current paper status</button>
+      </form>
+      <div id="status-box" class="muted">Sign in here to see the live paper session without opening the full dashboard.</div>
+    </section>
+  </main>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

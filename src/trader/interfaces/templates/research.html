@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Research{% endblock %}
+{% block body %}
+<section class="card">
+  <h2>L0 daily report</h2>
+  <form method="post" action="/research/run"><button type="submit">Run research now</button></form>
+  {% if report %}
+    <p>Date {{ report.trade_date }} · Regime <strong>{{ report.regime.regime }}</strong></p>
+    <p class="muted">{{ report.regime.notes }}</p>
+    <h3>Watchlist</h3>
+    <ul>
+      {% for item in report.watchlist["items"] %}
+        <li>{{ item.instrument }} — {{ item.reason }}</li>
+      {% endfor %}
+    </ul>
+    <h3>Sources</h3>
+    <ul>
+      {% for s in report.sources %}<li>{{ s }}</li>{% endfor %}
+    </ul>
+    <h3>Event cards</h3>
+    {% for card in report.event_cards %}
+      <p><strong>{{ card.headline }}</strong> · {{ card.materiality }} · {{ card.direction }} · sources {{ card.sources }}</p>
+    {% else %}
+      <p class="muted">No news cards yet. Nightly ingest fills this list.</p>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No report yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Paper{% endblock %}
+{% block head %}
+<meta http-equiv="refresh" content="20">
+{% endblock %}
+{% block body %}
+<section class="card status-card">
+  <p class="muted">Updated {{ snap.updated_at }}</p>
+  <h1>{{ snap.status_title }}</h1>
+  <p>{{ snap.status_detail }}</p>
+  <p class="next"><strong>Next:</strong> {{ snap.next_action }}</p>
+  {% if snap.last_error %}<p class="danger">{{ snap.last_error }}</p>{% endif %}
+  {% if not session.logged_in %}
+    <p class="danger">Zerodha is not logged in. Token expires at 06:00 IST every day.</p>
+    {% if kite_configured %}
+      <p><a class="cta" href="/kite/login">Log in with Zerodha</a></p>
+    {% else %}
+      <p class="muted">Kite API keys are missing on the server.</p>
+    {% endif %}
+  {% else %}
+    <p class="ok">Zerodha connected as {{ session.user_id }}. Session until {{ session.expires_at }}.</p>
+  {% endif %}
+</section>
+<section class="grid">
+  <div class="card">
+    <h2>Today {{ snap.trade_date }}</h2>
+    <p>Status code: <strong>{{ snap.status }}</strong></p>
+    <p>Research ready: <strong>{{ 'Yes' if snap.research_ready else 'Not yet' }}</strong></p>
+    <p>Weekly 4% halt: {{ 'on' if snap.weekly_halt_enabled else 'off for paper' }}</p>
+    <p class="muted">This page refreshes every 20 seconds. You can close it; the server keeps scanning.</p>
+  </div>
+  <div class="card">
+    <h2>Scoreboard</h2>
+    <p>Trades: <strong>{{ snap.trades_today }}</strong> / {{ snap.max_trades }} max</p>
+    <p class="muted">5 is a cap, not a target. Weak setups are skipped.</p>
+    <p>Slots left: {{ snap.slots_left }}</p>
+    <p>Realized P&amp;L today: <strong>{{ snap.pnl_today }}</strong></p>
+    <p>Realized P&amp;L total: <strong>{{ snap.pnl_total }}</strong></p>
+  </div>
+</section>
+<section class="card table-wrap">
+  <h2>Open paper position</h2>
+  <table>
+    <tr><th>Instrument</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th></tr>
+    {% for p in snap.open_positions %}
+      <tr>
+        <td>{{ p.instrument }}</td>
+        <td>{{ p.quantity }}</td>
+        <td>{{ p.average_price }}</td>
+        <td>{{ p.stop_loss }}</td>
+        <td>{{ p.target }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">Flat. No paper position is open.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="card table-wrap">
+  <h2>Paper trades</h2>
+  <table>
+    <tr><th>Date</th><th>Instrument</th><th>Side</th><th>Setup</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th>Reason</th></tr>
+    {% for t in snap.recent %}
+      <tr>
+        <td>{{ t.trade_date }}</td>
+        <td>{{ t.instrument }}</td>
+        <td>{{ t.side }}</td>
+        <td>{{ t.setup }}</td>
+        <td>{{ t.entry }}</td>
+        <td>{{ t.exit_price or '-' }}</td>
+        <td>{{ t.pnl if t.pnl is not none else '-' }}</td>
+        <td>{{ t.exit_reason or t.status }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">No paper trades yet. The engine waits for a quality setup after 09:30 IST.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

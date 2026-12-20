@@ -1,0 +1,105 @@
+trading:
+  capital: 100000
+  autonomy_level: L1
+  live_orders_enabled: false
+  paper_loop_clean: false
+  timezone: Asia/Kolkata
+
+session:
+  preopen: "09:00"
+  market_open: "09:15"
+  first_entry: "09:30"
+  last_entry: "14:45"
+  flatten_cash: "15:10"
+  flatten_options: "15:15"
+  market_close: "15:30"
+  options_close: "15:45"
+  token_expiry: "06:00"
+
+risk:
+  cash_risk_pct: 0.5
+  cash_max_notional_pct: 20.0
+  cash_max_positions: 3
+  cash_notional_leverage: 1.0
+  option_max_lots: 1
+  option_max_premium_pct: 3.0
+  option_max_positions: 1
+  combined_open_risk_pct: 1.5
+  daily_loss_pct: 1.5
+  weekly_loss_pct: 4.0
+  weekly_halt_enabled: false
+  peak_drawdown_pct: 8.0
+  max_order_volume_pct: 1.0
+  nifty_lot_size: 65
+  mixed_regime_size_factor: 0.5
+  high_event_size_factor: 0.5
+
+costs:
+  equity_brokerage_pct: 0.03
+  equity_brokerage_cap: 20.0
+  equity_stt_sell_pct: 0.025
+  equity_exchange_pct: 0.00307
+  equity_sebi_per_crore: 10.0
+  equity_stamp_buy_pct: 0.003
+  gst_pct: 18.0
+  option_brokerage: 20.0
+  option_stt_sell_pct: 0.15
+  option_exchange_pct: 0.03553
+  option_stamp_buy_pct: 0.003
+  slippage_bps: 5.0
+
+kite:
+  quote_rps: 1
+  historical_rps: 3
+  order_rps: 10
+  order_rpm: 400
+  order_rpd: 5000
+  market_protection: -1
+
+universe:
+  min_avg_daily_value: 50000000
+  watchlist_limit: 40
+  default_symbols:
+    - NSE:NIFTY 50
+    - NSE:RELIANCE
+    - NSE:HDFCBANK
+    - NSE:ICICIBANK
+    - NSE:INFY
+    - NSE:TCS
+    - NSE:SBIN
+    - NSE:BHARTIARTL
+    - NSE:ITC
+    - NSE:LT
+
+setups:
+  opening_range_breakout: true
+  vwap_pullback: true
+  failed_breakout: true
+  residual_momentum: true
+  residual_reversion: true
+  opening_range_minutes: 15
+  volume_confirm_mult: 1.2
+  residual_min_bars: 6
+  residual_min_names: 4
+  residual_momentum_min: 0.004
+  residual_reversion_z: 1.5
+
+llm:
+  timeout_seconds: 30
+  daily_budget_inr: 200
+
+ops:
+  heartbeat_seconds: 15
+  reconcile_seconds: 5
+  proposal_ttl_seconds: 60
+
+paper:
+  enabled: true
+  start_date: "2026-12-21"
+  max_trades_per_day: 5
+  max_open_positions: 1
+  first_trade_min_rr: 1.5
+  later_trade_min_rr: 1.2
+  first_trade_min_confidence: 0.52
+  later_trade_min_confidence: 0.50
+  poll_seconds: 30

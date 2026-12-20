@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121920">
+  <title>{% block title %}Trader{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header>
+    <div>
+      <strong>Paper Trader</strong>
+      <div class="muted">Phone dashboard. Live orders stay off.</div>
+    </div>
+    <nav>
+      <a href="/paper">Paper</a>
+      <a href="/">Home</a>
+      <a href="/portfolio">Portfolio</a>
+      <a href="/research">Research</a>
+      <a href="/risk">Risk</a>
+    </nav>
+  </header>
+  {% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
+  <main>
+    {% block body %}{% endblock %}
+  </main>
+</body>
+</html>

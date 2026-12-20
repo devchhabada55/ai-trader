@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: trader-paper
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install .
+    startCommand: python -m trader serve
+    healthCheckPath: /health
+    disk:
+      name: trader-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: TZ
+        value: Asia/Kolkata
+      - key: TRADER_DATA_DIR
+        value: /var/data
+      - key: DASHBOARD_HOST
+        value: 0.0.0.0
+      - key: LIVE_ORDERS_ENABLED
+        value: "false"
+      - key: AUTONOMY_LEVEL
+        value: L1
+      - key: PAPER_SESSION_ENABLED
+        value: "true"
+      - key: KITE_API_KEY
+        sync: false
+      - key: KITE_API_SECRET
+        sync: false
+      - key: KITE_REDIRECT_URL
+        sync: false
+      - key: DASHBOARD_USERNAME
+        sync: false
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: SESSION_ENCRYPTION_KEY
+        sync: false
+      - key: STATIC_SITE_ORIGIN
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+
+  - type: web
+    name: trader-phone
+    runtime: static
+    buildCommand: echo "static phone site"
+    staticPublishPath: ./static-site

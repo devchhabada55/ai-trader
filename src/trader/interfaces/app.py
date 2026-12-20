@@ -1,0 +1,286 @@
+"""FastAPI dashboard: login, Kite session, quotes, research, kill switch."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from trader.agents.pipeline import ResearchPipeline
+from trader.config import get_settings
+from trader.db import init_db
+from trader.execution.kite_client import KiteGateway
+from trader.execution.session_store import SessionStore
+from trader.logging_setup import setup_logging
+from trader.ops.kill_switch import KillSwitch
+from trader.ops.pipeline import TradingPipeline
+from trader.ops.scheduler import refresh_news
+from trader.paper.session import PaperSession
+
+TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+security = HTTPBasic(auto_error=False)
+
+
+def create_app(
+    gateway: KiteGateway | None = None,
+    pipeline: TradingPipeline | None = None,
+    paper_session: PaperSession | None = None,
+    start_paper_loop: bool | None = None,
+) -> FastAPI:
+    setup_logging()
+    init_db()
+    settings = get_settings()
+    app = FastAPI(title="Intraday Zerodha Trader")
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.env.dashboard_password + "-session",
+        https_only=bool(os.getenv("RENDER")),
+        same_site="lax",
+    )
+    origins = [o.strip() for o in (settings.env.static_site_origin or "").split(",") if o.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+    static_dir = Path(__file__).parent / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    store = SessionStore()
+    kite = gateway or KiteGateway(store=store)
+    trade = pipeline or TradingPipeline()
+    kill = KillSwitch()
+    research = ResearchPipeline()
+    paper = paper_session or PaperSession(kite=kite, paper=trade.paper)
+    if start_paper_loop is None:
+        start_paper_loop = os.getenv("PAPER_SESSION_ENABLED", "true").lower() not in {"0", "false", "no"}
+    if start_paper_loop and settings.paper.enabled:
+        paper.start_background()
+
+    def authed(request: Request, credentials: HTTPBasicCredentials | None = Depends(security)) -> bool:
+        if request.session.get("user") == settings.env.dashboard_username:
+            return True
+        if credentials is not None:
+            user_ok = secrets.compare_digest(credentials.username, settings.env.dashboard_username)
+            pass_ok = secrets.compare_digest(credentials.password, settings.env.dashboard_password)
+            if user_ok and pass_ok:
+                request.session["user"] = credentials.username
+                return True
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    def ctx(request: Request, **extra):
+        banner = None
+        if kill.active():
+            banner = "Kill switch is active. New entries are blocked."
+        elif not store.status().get("logged_in"):
+            banner = "Kite session missing or expired. Log in before market open."
+        base = {"request": request, "banner": banner}
+        base.update(extra)
+        return base
+
+    @app.get("/health")
+    def health():
+        snap = paper.snapshot()
+        return {
+            "ok": True,
+            "kill": kill.active(),
+            "session": store.status(),
+            "paper": {
+                "status": snap["status"],
+                "status_title": snap.get("status_title"),
+                "trade_date": snap["trade_date"],
+                "trades_today": snap["trades_today"],
+                "pnl_today": snap["pnl_today"],
+            },
+        }
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request):
+        return TEMPLATES.TemplateResponse("login.html", {"request": request, "banner": None, "error": None})
+
+    @app.post("/login")
+    def login_submit(request: Request, username: str = Form(), password: str = Form()):
+        user_ok = secrets.compare_digest(username, settings.env.dashboard_username)
+        pass_ok = secrets.compare_digest(password, settings.env.dashboard_password)
+        if not (user_ok and pass_ok):
+            return TEMPLATES.TemplateResponse(
+                "login.html",
+                {"request": request, "banner": None, "error": "Invalid credentials"},
+                status_code=401,
+            )
+        request.session["user"] = username
+        return RedirectResponse("/paper", status_code=303)
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request, _: bool = Depends(authed)):
+        return TEMPLATES.TemplateResponse(
+            "home.html",
+            ctx(
+                request,
+                session=store.status(),
+                kite_configured=kite.configured() or kite._kite is not None,
+                autonomy=settings.trading.autonomy_level,
+                live_orders=settings.trading.live_orders_enabled,
+                paper_clean=settings.trading.paper_loop_clean,
+                kill=kill.active(),
+                paper=paper.snapshot(),
+            ),
+        )
+
+    @app.get("/kite/login")
+    def kite_login(_: bool = Depends(authed)):
+        if not kite.configured() and kite._kite is None:
+            raise HTTPException(400, "Kite API keys are not configured")
+        return RedirectResponse(kite.login_url())
+
+    @app.get("/kite/callback")
+    def kite_callback(request_token: str | None = None):
+        # Zerodha redirect cannot send dashboard Basic auth; request_token is single-use.
+        if not request_token:
+            raise HTTPException(400, "missing request_token")
+        kite.complete_login(request_token)
+        return RedirectResponse("/paper", status_code=303)
+
+    @app.get("/quote", response_class=HTMLResponse)
+    def quote(request: Request, instrument: str = "NSE:INFY", _: bool = Depends(authed)):
+        try:
+            data = kite.quote([instrument]).get(instrument) or {}
+            return TEMPLATES.TemplateResponse(
+                "quote.html",
+                {
+                    "request": request,
+                    "instrument": instrument,
+                    "last_price": data.get("last_price"),
+                    "ohlc": data.get("ohlc") or {},
+                },
+            )
+        except Exception as exc:
+            return TEMPLATES.TemplateResponse(
+                "quote.html",
+                {"request": request, "error": str(exc)},
+            )
+
+    @app.get("/portfolio", response_class=HTMLResponse)
+    def portfolio(request: Request, _: bool = Depends(authed)):
+        holdings = []
+        positions = []
+        error = None
+        try:
+            holdings = kite.holdings()
+            raw = kite.positions()
+            positions = list(raw.get("net") or [])
+        except Exception as exc:
+            error = str(exc)
+        return TEMPLATES.TemplateResponse(
+            "portfolio.html",
+            ctx(request, holdings=holdings, positions=positions, error=error),
+        )
+
+    @app.get("/research", response_class=HTMLResponse)
+    def research_page(request: Request, _: bool = Depends(authed)):
+        return TEMPLATES.TemplateResponse(
+            "research.html",
+            ctx(request, report=research.latest_report()),
+        )
+
+    @app.post("/research/run")
+    def research_run(_: bool = Depends(authed)):
+        refresh_news()
+        research.run(trade_date=__import__("trader").clock.now_ist().date().isoformat())
+        return RedirectResponse("/research", status_code=303)
+
+    @app.get("/paper", response_class=HTMLResponse)
+    def paper_page(request: Request, _: bool = Depends(authed)):
+        return TEMPLATES.TemplateResponse(
+            "paper.html",
+            ctx(
+                request,
+                snap=paper.snapshot(),
+                session=store.status(),
+                kite_configured=kite.configured() or kite._kite is not None,
+            ),
+        )
+
+    @app.get("/api/paper")
+    def api_paper(_: bool = Depends(authed)):
+        snap = paper.snapshot()
+        snap["kite"] = store.status()
+        snap["live_orders"] = settings.trading.live_orders_enabled
+        return snap
+
+    @app.get("/risk", response_class=HTMLResponse)
+    def risk_page(request: Request, _: bool = Depends(authed)):
+        return TEMPLATES.TemplateResponse(
+            "risk.html",
+            ctx(
+                request,
+                capital=settings.trading.capital,
+                cash_risk=settings.risk.cash_risk_pct,
+                max_pos=settings.risk.cash_max_positions,
+                opt_pct=settings.risk.option_max_premium_pct,
+                daily=settings.risk.daily_loss_pct,
+                weekly=settings.risk.weekly_loss_pct,
+                weekly_enabled=settings.risk.weekly_halt_enabled,
+                paper_positions=trade.paper.positions(),
+                pnl=round(trade.paper.realized_pnl, 2),
+                pending=list(trade.pending.keys()),
+            ),
+        )
+
+    @app.post("/kill")
+    def engage_kill(_: bool = Depends(authed)):
+        kill.engage("dashboard")
+        trade.flatten("dashboard kill")
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/kill/release")
+    def release_kill(_: bool = Depends(authed)):
+        kill.release()
+        from trader.db import kv_set
+
+        kv_set("safe_mode", False)
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/approve/{proposal_id}")
+    def approve(proposal_id: str, _: bool = Depends(authed)):
+        trade.approve(proposal_id)
+        return RedirectResponse("/risk", status_code=303)
+
+    @app.post("/reject/{proposal_id}")
+    def reject(proposal_id: str, _: bool = Depends(authed)):
+        trade.reject(proposal_id)
+        return RedirectResponse("/risk", status_code=303)
+
+    @app.get("/api/holdings")
+    def api_holdings(_: bool = Depends(authed)):
+        return kite.holdings()
+
+    @app.get("/api/positions")
+    def api_positions(_: bool = Depends(authed)):
+        return kite.positions()
+
+    @app.get("/api/quote")
+    def api_quote(instrument: str = "NSE:INFY", _: bool = Depends(authed)):
+        return kite.quote([instrument])
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        if exc.status_code == 401 and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    return app

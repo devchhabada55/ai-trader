@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Portfolio{% endblock %}
+{% block body %}
+<section class="card">
+  <h2>Holdings</h2>
+  {% if error %}<p class="danger">{{ error }}</p>{% endif %}
+  <table>
+    <tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>LTP</th></tr>
+    {% for h in holdings %}
+    <tr>
+      <td>{{ h.tradingsymbol }}</td>
+      <td>{{ h.quantity }}</td>
+      <td>{{ h.average_price }}</td>
+      <td>{{ h.last_price }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No holdings or session missing.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="card">
+  <h2>Positions</h2>
+  <table>
+    <tr><th>Symbol</th><th>Product</th><th>Qty</th><th>P&amp;L</th></tr>
+    {% for p in positions %}
+    <tr>
+      <td>{{ p.tradingsymbol }}</td>
+      <td>{{ p.product }}</td>
+      <td>{{ p.quantity }}</td>
+      <td>{{ p.pnl }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No open positions.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

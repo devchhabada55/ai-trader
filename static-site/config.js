@@ -1,0 +1,1 @@
+window.PAPER_DASHBOARD_URL = "";
