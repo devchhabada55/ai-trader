@@ -141,6 +141,65 @@ def test_paper_session_enters_and_exits_on_target(tmp_db):
     assert closed["pnl"] is not None
 
 
+def _option_report():
+    return {
+        "trade_date": "2026-12-21",
+        "watchlist": {"items": [{"instrument": "NSE:NIFTY 50", "excluded": False}]},
+        "regime": classify_regime("2026-12-21", 0.8).model_dump(),
+        "event_cards": [],
+        "sources": ["test"],
+    }
+
+
+def test_paper_session_can_buy_nifty_ce(tmp_db):
+    journal = PaperJournal(tmp_db)
+    session = PaperSession(paper=PaperBroker(100_000), journal=journal)
+    bars = _orb_bars()
+    now = bars[-1].ts
+    symbol = "NFO:NIFTY26D2225750CE"
+    snap = session.step(
+        now=now,
+        bars_by_symbol={symbol: bars, "NSE:NIFTY 50": bars},
+        prices={symbol: 103.5, "NSE:NIFTY 50": 25728.55},
+        report=_option_report(),
+    )
+    assert snap["trades_today"] == 1
+    pos = session.paper.positions()[0]
+    assert pos.instrument == symbol
+    assert pos.book == "index_option"
+    assert pos.quantity == 65
+    snap = session.step(
+        now=datetime(2026, 12, 21, 15, 12, tzinfo=IST),
+        bars_by_symbol={symbol: bars, "NSE:NIFTY 50": bars},
+        prices={symbol: 103.5, "NSE:NIFTY 50": 25728.55},
+        report=_option_report(),
+    )
+    assert session.paper.positions()
+    snap = session.step(
+        now=datetime(2026, 12, 21, 15, 15, tzinfo=IST),
+        bars_by_symbol={symbol: bars, "NSE:NIFTY 50": bars},
+        prices={symbol: 104.0, "NSE:NIFTY 50": 25728.55},
+        report=_option_report(),
+    )
+    assert session.paper.positions() == []
+    closed = journal.trades_on("2026-12-21")[0]
+    assert closed["exit_reason"] == "flatten"
+
+
+def test_paper_session_blocks_pe_in_strong_bull(tmp_db):
+    session = PaperSession(paper=PaperBroker(100_000), journal=PaperJournal(tmp_db))
+    bars = _orb_bars()
+    symbol = "NFO:NIFTY26D2225750PE"
+    snap = session.step(
+        now=bars[-1].ts,
+        bars_by_symbol={symbol: bars, "NSE:NIFTY 50": bars},
+        prices={symbol: 103.5, "NSE:NIFTY 50": 25728.55},
+        report=_option_report(),
+    )
+    assert snap["trades_today"] == 0
+    assert session.paper.positions() == []
+
+
 def test_paper_does_not_force_five_trades(tmp_db):
     session = PaperSession(paper=PaperBroker(100_000), journal=PaperJournal(tmp_db))
     now = datetime(2026, 12, 21, 11, 0, tzinfo=IST)

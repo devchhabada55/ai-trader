@@ -85,7 +85,8 @@ class RiskEngine:
             return self._reject(proposal, ["peak drawdown halt"])
 
         if last_price is not None:
-            band = proposal.entry_price * 0.004
+            band_pct = 0.02 if proposal.book == "index_option" else 0.004
+            band = proposal.entry_price * band_pct
             if abs(last_price - proposal.entry_price) > max(band, 0.05):
                 reasons.append("price moved outside tolerance of proposal")
 
@@ -157,15 +158,16 @@ class RiskEngine:
             return self._reject(proposal, ["max option positions reached"])
         lot = option_lot or cfg.nifty_lot_size
         premium = proposal.entry_price * lot * cfg.option_max_lots
-        max_outlay = state.capital * cfg.option_max_premium_pct / 100.0 * size_factor
+        max_outlay = state.capital * cfg.option_max_premium_pct / 100.0
         if premium > max_outlay:
             return self._reject(proposal, ["1 lot premium exceeds option budget"])
         if premium > state.cash:
             return self._reject(proposal, ["insufficient cash for option premium"])
         stop_dist = abs(proposal.entry_price - proposal.stop_loss)
         risk_rupees = min(premium, stop_dist * lot)
-        if not self._combined_ok(state, risk_rupees):
-            return self._reject(proposal, ["combined open risk cap"])
+        used = sum(p.risk_rupees for p in state.open_positions)
+        if used + risk_rupees > max_outlay + 1e-6:
+            return self._reject(proposal, ["option risk exceeds defined-risk budget"])
         return RiskDecision(
             proposal_id=proposal.proposal_id,
             action="approve",

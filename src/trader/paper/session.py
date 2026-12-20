@@ -26,6 +26,7 @@ from trader.paper.status import enrich_snapshot
 from trader.risk.engine import OpenRisk, RiskEngine, RiskState
 from trader.schemas.cards import RegimeTag
 from trader.strategy.cross_section import CrossSectionEngine
+from trader.strategy.options import candidate_rows, option_instrument, pick_affordable
 from trader.strategy.regime import classify_regime
 from trader.strategy.setups import Bar, SetupEngine
 
@@ -155,13 +156,22 @@ class PaperSession:
         prices = prices or {}
         bars_by_symbol = bars_by_symbol or {}
 
-        if self.clock.should_flatten_cash(ts):
+        if self.clock.should_flatten_options(ts):
             self._manage_exits(prices, ts, force_flatten=True)
             self.status = "flattened"
             kv_set("paper_status", self.snapshot())
             return self.snapshot()
 
-        self._manage_exits(prices, ts, force_flatten=False)
+        self._manage_exits(
+            prices,
+            ts,
+            force_flatten=False,
+            flatten_cash=self.clock.should_flatten_cash(ts),
+        )
+        if self.clock.should_flatten_cash(ts):
+            self.status = "flattened" if not self.paper.positions() else "managing_open_trade"
+            kv_set("paper_status", self.snapshot())
+            return self.snapshot()
 
         if not self.clock.can_enter(ts):
             self.status = "waiting_for_entry_window"
@@ -224,7 +234,8 @@ class PaperSession:
                 continue
             if len(bars) < 4:
                 continue
-            for proposal in self.setups.evaluate(instrument, bars, regime, now=now):
+            book = "index_option" if instrument.startswith("NFO:") else "cash_mis"
+            for proposal in self.setups.evaluate(instrument, bars, regime, now=now, book=book):
                 ok, reasons, packet = evaluate_quality(proposal, report, bars, first_trade)
                 if not ok:
                     audit("paper_skip", {"instrument": instrument, "reasons": reasons, "setup": proposal.setup})
@@ -246,11 +257,15 @@ class PaperSession:
         candidates.sort(key=lambda item: (item[0].confidence, item[1]["reward_risk"]), reverse=True)
         proposal, packet, _bars = candidates[0]
         state = self._risk_state(today)
+        option_lot = None
+        if proposal.book == "index_option":
+            option_lot = self.instruments.lot_size_for(proposal.instrument) or self.settings.risk.nifty_lot_size
         decision = self.risk.evaluate(
             proposal,
             state,
             regime=regime,
             last_price=prices.get(proposal.instrument, proposal.entry_price),
+            option_lot=option_lot,
             now=now,
         )
         if decision.action == "reject" or decision.quantity <= 0:
@@ -297,7 +312,13 @@ class PaperSession:
         self.status = "in_trade"
         audit("paper_entry", {"trade_id": trade_id, "instrument": proposal.instrument, "qty": decision.quantity})
 
-    def _manage_exits(self, prices: dict[str, float], now: datetime, force_flatten: bool) -> None:
+    def _manage_exits(
+        self,
+        prices: dict[str, float],
+        now: datetime,
+        force_flatten: bool,
+        flatten_cash: bool = False,
+    ) -> None:
         open_rows = {row["instrument"]: row for row in self.journal.open_trades()}
         for pos in list(self.paper.positions()):
             last = prices.get(pos.instrument, pos.average_price)
@@ -307,7 +328,10 @@ class PaperSession:
             reason = None
             exit_px = last
             long = pos.quantity > 0
-            if force_flatten or self.clock.should_flatten_cash(now):
+            is_option = pos.book == "index_option" or str(pos.instrument).startswith("NFO:")
+            cash_flatten_due = flatten_cash or self.clock.should_flatten_cash(now)
+            option_flatten_due = self.clock.should_flatten_options(now)
+            if force_flatten or (is_option and option_flatten_due) or ((not is_option) and cash_flatten_due):
                 reason = "flatten"
             elif stop is not None and ((long and last <= stop) or ((not long) and last >= stop)):
                 reason = "stop"
@@ -396,7 +420,7 @@ class PaperSession:
         for symbol, quote in batch.items():
             if quote.get("last_price") is not None:
                 prices[symbol] = float(quote["last_price"])
-        if not self.instruments.list_equity():
+        if not self.instruments.list_equity() or not self.instruments.nifty_options():
             self.instruments.replace_all(self.kite.instruments())
         if not self.instruments.list_equity():
             raise RuntimeError("instrument dump is empty; cannot load 5-minute candles")
@@ -409,17 +433,66 @@ class PaperSession:
             if token is None:
                 missing.append(symbol)
                 continue
-            try:
-                self.candles.historical_fn = self.kite.historical_data
-                self.candles.fetch_and_store(symbol, token, "5minute", lookback_days=1)
-            except Exception as exc:
-                log.warning("Candle fetch failed for %s: %s", symbol, exc)
-            rows = self.candles.load_range(symbol, "5minute", start, end)
-            bars_by_symbol[symbol] = _bars_from_rows(rows)
-            time.sleep(1.0 / max(self.settings.kite.historical_rps, 1))
+            self._store_candles(symbol, token, start, end, bars_by_symbol)
         if missing:
             raise RuntimeError("missing instrument tokens: " + ", ".join(missing))
         nifty = quotes.get("NSE:NIFTY 50")
         if nifty:
             prices["NSE:NIFTY 50"] = float(nifty.get("last_price") or 0)
+        self._load_option_market(prices, bars_by_symbol, start, end)
         return bars_by_symbol, prices
+
+    def _store_candles(
+        self,
+        symbol: str,
+        token: int,
+        start: datetime,
+        end: datetime,
+        bars_by_symbol: dict[str, list[Bar]],
+    ) -> None:
+        try:
+            self.candles.historical_fn = self.kite.historical_data
+            self.candles.fetch_and_store(symbol, token, "5minute", lookback_days=1)
+        except Exception as exc:
+            log.warning("Candle fetch failed for %s: %s", symbol, exc)
+        rows = self.candles.load_range(symbol, "5minute", start, end)
+        bars_by_symbol[symbol] = _bars_from_rows(rows)
+        time.sleep(1.0 / max(self.settings.kite.historical_rps, 1))
+
+    def _load_option_market(
+        self,
+        prices: dict[str, float],
+        bars_by_symbol: dict[str, list[Bar]],
+        start: datetime,
+        end: datetime,
+    ) -> None:
+        spot = float(prices.get("NSE:NIFTY 50") or 0)
+        if spot <= 0:
+            log.warning("Nifty spot missing; skipping option scan")
+            return
+        try:
+            rows = candidate_rows(self.instruments, spot, now_ist().date())
+            symbols = [option_instrument(row) for row in rows]
+            held = [
+                pos.instrument
+                for pos in self.paper.positions()
+                if str(pos.instrument).startswith("NFO:")
+            ]
+            quote_symbols = list(dict.fromkeys(symbols + held))
+            if not quote_symbols:
+                log.warning("No nearby Nifty option contracts found")
+                return
+            quotes = self.kite.quote(quote_symbols)
+            for symbol, quote in quotes.items():
+                if quote.get("last_price") is not None:
+                    prices[symbol] = float(quote["last_price"])
+            chosen = pick_affordable(rows, prices, spot)
+            load_symbols = list(dict.fromkeys([option_instrument(row) for row in chosen] + held))
+            for symbol in load_symbols:
+                token = self.instruments.token_for(symbol)
+                if token is None:
+                    log.warning("Missing option token for %s", symbol)
+                    continue
+                self._store_candles(symbol, token, start, end, bars_by_symbol)
+        except Exception as exc:
+            log.warning("Option market load failed: %s", exc)

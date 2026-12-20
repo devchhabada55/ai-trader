@@ -74,14 +74,23 @@ class InstrumentStore:
             rows = conn.execute(
                 """
                 SELECT * FROM instruments
-                WHERE exchange='NFO' AND tradingsymbol LIKE 'NIFTY%'
+                WHERE exchange='NFO'
                   AND instrument_type IN ('CE', 'PE')
+                  AND (name='NIFTY' OR tradingsymbol LIKE 'NIFTY2%')
+                  AND tradingsymbol NOT LIKE 'NIFTYNXT%'
                 """
             ).fetchall()
         items = [dict(r) for r in rows]
         if expiry:
-            items = [r for r in items if str(r.get("expiry")) == expiry]
+            items = [r for r in items if str(r.get("expiry") or "")[:10] == str(expiry)[:10]]
         return items
+
+    def lot_size_for(self, instrument: str) -> int | None:
+        exchange, symbol = instrument.split(":", 1)
+        row = self.get(exchange, symbol)
+        if not row or row.get("lot_size") in (None, ""):
+            return None
+        return int(row["lot_size"])
 
     def last_refresh(self) -> datetime | None:
         with get_conn(self.path) as conn:

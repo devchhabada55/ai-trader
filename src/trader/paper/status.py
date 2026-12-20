@@ -57,7 +57,7 @@ STATUS_COPY = {
     ),
     "in_trade": (
         "In a paper trade",
-        "One paper position is open. Exit is stop, target, or the 15:10 IST flatten.",
+        "One paper position is open. Exit is stop, target, 15:10 IST for cash, or 15:15 IST for options.",
         "Live Zerodha orders are still off.",
     ),
     "managing_open_trade": (
@@ -72,7 +72,7 @@ STATUS_COPY = {
     ),
     "flattened": (
         "Session flattened",
-        "Cash paper positions were closed for the day at the flatten time.",
+        "Paper positions were closed for the day at the flatten time.",
         "Review today's P&L below.",
     ),
     "killed": (

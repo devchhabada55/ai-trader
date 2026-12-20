@@ -84,19 +84,42 @@ def test_option_skipped_when_premium_too_high():
         instrument="NFO:NIFTY26D2325900CE",
         book="index_option",
         side="BUY",
-        entry_price=80,
-        stop_loss=60,
-        target=110,
+        entry_price=200,
+        stop_loss=160,
+        target=260,
     )
     decision = engine.evaluate(
         proposal,
         state,
-        last_price=80,
+        last_price=200,
         option_lot=65,
         now=datetime(2026, 12, 21, 10, 0, tzinfo=IST),
     )
-    # 80 * 65 = 5200 > 3% of 1L
+    # 200 * 65 = 13000 > 12% of 1L
     assert decision.action == "reject"
+
+
+def test_atm_option_fits_defined_risk_budget():
+    engine = RiskEngine()
+    state = RiskState(capital=100_000, cash=100_000, peak_equity=100_000)
+    proposal = make_proposal(
+        instrument="NFO:NIFTY26D2325900CE",
+        book="index_option",
+        side="BUY",
+        entry_price=120,
+        stop_loss=96,
+        target=156,
+    )
+    decision = engine.evaluate(
+        proposal,
+        state,
+        regime=classify_regime("2026-12-21", 0.8),
+        last_price=120,
+        option_lot=65,
+        now=datetime(2026, 12, 21, 10, 0, tzinfo=IST),
+    )
+    assert decision.action == "approve"
+    assert decision.quantity == 65
 
 
 def test_bear_regime_blocks_cash_long():

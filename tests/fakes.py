@@ -29,13 +29,15 @@ class FakeKite:
         return {"net": [], "day": []}
 
     def quote(self, instruments: list[str]) -> dict:
-        return {
-            instruments[0]: {
-                "last_price": 1512.5,
-                "ohlc": {"open": 1500, "high": 1520, "low": 1495, "close": 1505},
+        out = {}
+        for instrument in instruments:
+            last = 120.0 if str(instrument).startswith("NFO:") else 1512.5
+            out[instrument] = {
+                "last_price": last,
+                "ohlc": {"open": last, "high": last + 4, "low": last - 3, "close": last},
                 "volume": 100000,
             }
-        }
+        return out
 
     def ltp(self, instruments: list[str]) -> dict:
         return {instruments[0]: {"last_price": 1512.5}}

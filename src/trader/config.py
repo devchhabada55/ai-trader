@@ -122,7 +122,7 @@ class RiskConfig(BaseModel):
     cash_max_positions: int = 3
     cash_notional_leverage: float = 1.0
     option_max_lots: int = 1
-    option_max_premium_pct: float = 3.0
+    option_max_premium_pct: float = 12.0
     option_max_positions: int = 1
     combined_open_risk_pct: float = 1.5
     daily_loss_pct: float = 1.5

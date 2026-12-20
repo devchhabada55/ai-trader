@@ -52,7 +52,12 @@ def evaluate_quality(
         for item in (report.get("watchlist") or {}).get("items") or []
         if not item.get("excluded")
     }
-    if proposal.instrument not in watch:
+    option_ok = (
+        proposal.book == "index_option"
+        and proposal.instrument.startswith("NFO:NIFTY")
+        and ("NSE:NIFTY 50" in watch or proposal.instrument in watch)
+    )
+    if proposal.instrument not in watch and not option_ok:
         reasons.append("instrument not on researched watchlist")
 
     rr = reward_risk(proposal)
