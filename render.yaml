@@ -2,15 +2,11 @@ services:
   - type: web
     name: trader-paper
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: pip install .
     startCommand: python -m trader serve
     healthCheckPath: /health
-    disk:
-      name: trader-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"

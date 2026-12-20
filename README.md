@@ -35,12 +35,12 @@ Open http://127.0.0.1:8000 (default user `admin` / password from `.env`). Log in
 Paper trading needs an always-on process. Use two Render services:
 
 - **trader-phone**: free static site. Open this on your phone.
-- **trader-paper**: paid Starter web service with a 1 GB disk. This runs the paper loop, stores SQLite, and serves the dashboard.
+- **trader-paper**: free web service for now. This runs the paper loop and serves the dashboard.
 
-Free web services sleep after 15 minutes and cannot keep paper trading alive.
+Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. Paper trading can pause unless the service stays awake. Upgrade `trader-paper` to Starter and add a disk before relying on it for a full office day.
 
 1. Push this repo to GitHub.
-2. In Render, create a Blueprint from `render.yaml`.
+2. In Render, create a Blueprint from `render.yaml`. The current Blueprint uses the free plan.
 3. Set secrets: `KITE_API_KEY`, `KITE_API_SECRET`, `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, `SESSION_ENCRYPTION_KEY`.
 4. Set `KITE_REDIRECT_URL` to `https://<trader-paper>.onrender.com/kite/callback` and add the same URL in the Kite developer console.
 5. Set `PUBLIC_BASE_URL` to the web service URL and `STATIC_SITE_ORIGIN` to the static site URL.
