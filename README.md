@@ -34,19 +34,16 @@ Open http://127.0.0.1:8000 (default user `admin` / password from `.env`). Log in
 
 Paper trading needs an always-on process. Use two Render services:
 
-- **trader-phone**: free static site. Open this on your phone.
-- **trader-paper**: free web service for now. This runs the paper loop and serves the dashboard.
+- **trader-phone**: https://trader-phone.onrender.com — open this on your phone.
+- **trader-paper**: https://trader-paper-c53f.onrender.com — this runs the paper loop and serves the dashboard.
 
-Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. The app now pings its own public `/health` URL every 8 minutes from 08:30 to 15:45 IST so paper trading can stay awake through 15:30. After deploy, also set GitHub Actions variable `RENDER_HEALTH_URL` to `https://<trader-paper>.onrender.com/health` as a backup ping. Upgrade to Starter and add a disk before relying on stored trade history across restarts.
+Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. The app now pings its own public `/health` URL every 8 minutes from 08:30 to 15:45 IST so paper trading can stay awake through 15:30. GitHub Actions also pings `https://trader-paper-c53f.onrender.com/health` as a backup. Upgrade to Starter and add a disk before relying on stored trade history across restarts.
 
 1. Push this repo to GitHub.
 2. In Render, create a Blueprint from `render.yaml`. The current Blueprint uses the free plan.
 3. Set secrets: `KITE_API_KEY`, `KITE_API_SECRET`, `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, `SESSION_ENCRYPTION_KEY`.
-4. Set `KITE_REDIRECT_URL` to `https://<trader-paper>.onrender.com/kite/callback` and add the same URL in the Kite developer console.
-5. Set `PUBLIC_BASE_URL` to the web service URL and `STATIC_SITE_ORIGIN` to the static site URL.
-6. Put the web service URL in `static-site/config.js` as `window.PAPER_DASHBOARD_URL`.
-7. On the phone: open the static site, sign in, complete Zerodha 2FA, then leave it. Reopen anytime to see paper status.
-8. In GitHub: Settings → Secrets and variables → Actions → Variables, add `RENDER_HEALTH_URL=https://<trader-paper>.onrender.com/health`.
+4. In the Kite developer console set the redirect URL to `https://trader-paper-c53f.onrender.com/kite/callback`.
+5. On the phone: open https://trader-phone.onrender.com, sign in, complete Zerodha 2FA, then leave it. Reopen anytime to see paper status.
 
 Kite tokens expire at 06:00 IST. Log in again each morning before 09:15. Live orders stay off.
 

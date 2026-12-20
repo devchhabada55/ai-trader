@@ -15,7 +15,6 @@ jobs:
           RENDER_HEALTH_URL: ${{ vars.RENDER_HEALTH_URL }}
         run: |
           if [ -z "$RENDER_HEALTH_URL" ]; then
-            echo "RENDER_HEALTH_URL is not set; skip"
-            exit 0
+            RENDER_HEALTH_URL="https://trader-paper-c53f.onrender.com/health"
           fi
           curl -fsS "$RENDER_HEALTH_URL"

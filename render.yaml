@@ -29,7 +29,7 @@ services:
       - key: KITE_API_SECRET
         sync: false
       - key: KITE_REDIRECT_URL
-        sync: false
+        value: https://trader-paper-c53f.onrender.com/kite/callback
       - key: DASHBOARD_USERNAME
         sync: false
       - key: DASHBOARD_PASSWORD
@@ -37,9 +37,9 @@ services:
       - key: SESSION_ENCRYPTION_KEY
         sync: false
       - key: STATIC_SITE_ORIGIN
-        sync: false
+        value: https://trader-phone.onrender.com
       - key: PUBLIC_BASE_URL
-        sync: false
+        value: https://trader-paper-c53f.onrender.com
 
   - type: web
     name: trader-phone

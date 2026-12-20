@@ -25,6 +25,38 @@ def test_health_open(tmp_db, monkeypatch):
     assert res.json()["ok"] is True
 
 
+def test_login_page_renders(tmp_db, monkeypatch):
+    client, _ = _client(tmp_db, monkeypatch)
+    res = client.get("/login")
+    assert res.status_code == 200
+    assert "Sign in" in res.text
+
+
+def test_phone_origin_can_read_paper_api(tmp_db, monkeypatch):
+    monkeypatch.setenv("STATIC_SITE_ORIGIN", "https://trader-phone.onrender.com")
+    from trader.config import reload_settings
+
+    reload_settings()
+    client, _ = _client(tmp_db, monkeypatch)
+    preflight = client.options(
+        "/api/paper",
+        headers={
+            "Origin": "https://trader-phone.onrender.com",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization",
+        },
+    )
+    assert preflight.status_code in {200, 204}
+    assert preflight.headers.get("access-control-allow-origin") == "https://trader-phone.onrender.com"
+    res = client.get(
+        "/api/paper",
+        auth=("admin", "change-me"),
+        headers={"Origin": "https://trader-phone.onrender.com"},
+    )
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "https://trader-phone.onrender.com"
+
+
 def test_home_requires_auth(tmp_db, monkeypatch):
     client, _ = _client(tmp_db, monkeypatch)
     assert client.get("/").status_code == 401

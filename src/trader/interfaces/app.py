@@ -28,6 +28,21 @@ from trader.paper.session import PaperSession
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 security = HTTPBasic(auto_error=False)
+PHONE_SITE_ORIGIN = "https://trader-phone.onrender.com"
+
+
+def render_page(request: Request, name: str, context: dict, status_code: int = 200):
+    payload = {key: value for key, value in context.items() if key != "request"}
+    return TEMPLATES.TemplateResponse(request, name, payload, status_code=status_code)
+
+
+def cors_origins(static_site_origin: str) -> list[str]:
+    origins = [item.strip() for item in (static_site_origin or "").split(",") if item.strip()]
+    if origins:
+        return origins
+    if os.getenv("RENDER"):
+        return [PHONE_SITE_ORIGIN]
+    return []
 
 
 def create_app(
@@ -46,13 +61,13 @@ def create_app(
         https_only=bool(os.getenv("RENDER")),
         same_site="lax",
     )
-    origins = [o.strip() for o in (settings.env.static_site_origin or "").split(",") if o.strip()]
+    origins = cors_origins(settings.env.static_site_origin)
     if origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=origins,
             allow_credentials=True,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
     static_dir = Path(__file__).parent / "static"
@@ -112,16 +127,17 @@ def create_app(
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):
-        return TEMPLATES.TemplateResponse("login.html", {"request": request, "banner": None, "error": None})
+        return render_page(request, "login.html", {"banner": None, "error": None})
 
     @app.post("/login")
     def login_submit(request: Request, username: str = Form(), password: str = Form()):
         user_ok = secrets.compare_digest(username, settings.env.dashboard_username)
         pass_ok = secrets.compare_digest(password, settings.env.dashboard_password)
         if not (user_ok and pass_ok):
-            return TEMPLATES.TemplateResponse(
+            return render_page(
+                request,
                 "login.html",
-                {"request": request, "banner": None, "error": "Invalid credentials"},
+                {"banner": None, "error": "Invalid credentials"},
                 status_code=401,
             )
         request.session["user"] = username
@@ -129,7 +145,8 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request, _: bool = Depends(authed)):
-        return TEMPLATES.TemplateResponse(
+        return render_page(
+            request,
             "home.html",
             ctx(
                 request,
@@ -161,20 +178,17 @@ def create_app(
     def quote(request: Request, instrument: str = "NSE:INFY", _: bool = Depends(authed)):
         try:
             data = kite.quote([instrument]).get(instrument) or {}
-            return TEMPLATES.TemplateResponse(
+            return render_page(
+                request,
                 "quote.html",
                 {
-                    "request": request,
                     "instrument": instrument,
                     "last_price": data.get("last_price"),
                     "ohlc": data.get("ohlc") or {},
                 },
             )
         except Exception as exc:
-            return TEMPLATES.TemplateResponse(
-                "quote.html",
-                {"request": request, "error": str(exc)},
-            )
+            return render_page(request, "quote.html", {"error": str(exc)})
 
     @app.get("/portfolio", response_class=HTMLResponse)
     def portfolio(request: Request, _: bool = Depends(authed)):
@@ -187,14 +201,16 @@ def create_app(
             positions = list(raw.get("net") or [])
         except Exception as exc:
             error = str(exc)
-        return TEMPLATES.TemplateResponse(
+        return render_page(
+            request,
             "portfolio.html",
             ctx(request, holdings=holdings, positions=positions, error=error),
         )
 
     @app.get("/research", response_class=HTMLResponse)
     def research_page(request: Request, _: bool = Depends(authed)):
-        return TEMPLATES.TemplateResponse(
+        return render_page(
+            request,
             "research.html",
             ctx(request, report=research.latest_report()),
         )
@@ -207,7 +223,8 @@ def create_app(
 
     @app.get("/paper", response_class=HTMLResponse)
     def paper_page(request: Request, _: bool = Depends(authed)):
-        return TEMPLATES.TemplateResponse(
+        return render_page(
+            request,
             "paper.html",
             ctx(
                 request,
@@ -226,7 +243,8 @@ def create_app(
 
     @app.get("/risk", response_class=HTMLResponse)
     def risk_page(request: Request, _: bool = Depends(authed)):
-        return TEMPLATES.TemplateResponse(
+        return render_page(
+            request,
             "risk.html",
             ctx(
                 request,
