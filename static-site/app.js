@@ -1,13 +1,16 @@
 const dash = (window.PAPER_DASHBOARD_URL || "").replace(/\/$/, "");
 const openDash = document.getElementById("open-dash");
+const openHistory = document.getElementById("open-history");
 const missing = document.getElementById("dash-missing");
 const statusBox = document.getElementById("status-box");
 
 if (!dash) {
   missing.classList.remove("hidden");
   openDash.classList.add("hidden");
+  if (openHistory) openHistory.classList.add("hidden");
 } else {
   openDash.href = dash + "/paper";
+  if (openHistory) openHistory.href = dash + "/history";
 }
 
 function renderStatus(data) {

@@ -28,6 +28,20 @@ def test_option_costs_flat_brokerage():
     assert costs["brokerage"] == 40
 
 
+def test_option_round_trip_excludes_extra_slippage():
+    costs = option_round_trip_cost(2000, 2400)
+    expected = (
+        costs["brokerage"]
+        + costs["stt"]
+        + costs["exchange"]
+        + costs["sebi"]
+        + costs["stamp"]
+        + costs["gst"]
+    )
+    assert costs["slippage"] == 0
+    assert costs["total"] == pytest.approx(expected)
+
+
 def test_paper_idempotent_and_flatten():
     broker = PaperBroker(100_000)
     intent = OrderIntent(

@@ -9,6 +9,7 @@ data/trader.db
 data/trader.db-*
 data/raw/
 data/tokens/
+data/ledger/
 
 # Python
 __pycache__/

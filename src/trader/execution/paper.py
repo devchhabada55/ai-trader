@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from uuid import uuid4
 
 from trader.backtest.costs import apply_slippage, equity_round_trip_cost, option_round_trip_cost
 from trader.clock import now_ist
 from trader.execution.broker import Fill, OrderIntent, Position
+
+log = logging.getLogger(__name__)
 
 
 class PaperBroker:
@@ -19,11 +22,18 @@ class PaperBroker:
         self.fills: list[Fill] = []
         self.realized_pnl = 0.0
 
-    def place(self, intent: OrderIntent, last_price: float | None = None) -> str:
+    def place(
+        self,
+        intent: OrderIntent,
+        last_price: float | None = None,
+        *,
+        apply_fill_slippage: bool = True,
+    ) -> str:
         if intent.idempotency_key in self._idempotency:
             return self._idempotency[intent.idempotency_key]
         order_id = f"paper-{uuid4()}"
-        px = apply_slippage(last_price or intent.price, intent.side)
+        raw = float(last_price or intent.price)
+        px = apply_slippage(raw, intent.side) if apply_fill_slippage else raw
         fill = Fill(
             fill_id=str(uuid4()),
             order_id=order_id,
@@ -96,7 +106,13 @@ class PaperBroker:
         ids = []
         for pos in list(self._positions.values()):
             side = "SELL" if pos.quantity > 0 else "BUY"
-            px = (prices or {}).get(pos.instrument, pos.average_price)
+            px = (prices or {}).get(pos.instrument)
+            if px is None:
+                log.warning(
+                    "paper_flatten_blocked instrument=%s reason=missing_exit_price",
+                    pos.instrument,
+                )
+                continue
             intent = OrderIntent(
                 proposal_id=pos.proposal_id or "flatten",
                 instrument=pos.instrument,
@@ -112,6 +128,44 @@ class PaperBroker:
     def mark_to_market(self, prices: dict[str, float]) -> float:
         mtm = 0.0
         for pos in self._positions.values():
-            last = prices.get(pos.instrument, pos.average_price)
+            last = prices.get(pos.instrument)
+            if last is None:
+                raise ValueError(f"missing mark price for {pos.instrument}")
             mtm += (last - pos.average_price) * pos.quantity
         return mtm
+
+    def reset(self, cash: float) -> None:
+        self.cash = cash
+        self._orders.clear()
+        self._idempotency.clear()
+        self._positions.clear()
+        self.fills.clear()
+        self.realized_pnl = 0.0
+
+    def restore_open_position(
+        self,
+        *,
+        trade_id: str,
+        instrument: str,
+        side: str,
+        quantity: int,
+        entry: float,
+        stop_loss: float,
+        target: float,
+    ) -> None:
+        intent = OrderIntent(
+            proposal_id=trade_id,
+            instrument=instrument,
+            side=side,
+            quantity=abs(quantity),
+            price=entry,
+            product="MIS",
+            idempotency_key=f"restore-{trade_id}",
+        )
+        self.place(intent, last_price=entry, apply_fill_slippage=False)
+        for pos in self._positions.values():
+            if pos.instrument == instrument:
+                pos.average_price = entry
+                pos.stop_loss = stop_loss
+                pos.target = target
+                pos.proposal_id = trade_id

@@ -7,15 +7,17 @@ import re
 from typing import Any
 
 SECRET_KEYS = re.compile(
-    r"(access_token|api_secret|api_key|password|authorization|request_token|refresh_token)",
+    r"(access_token|api_secret|api_key|password|authorization|request_token|refresh_token|database_url|database_password)",
     re.IGNORECASE,
 )
+DATABASE_URL_VALUE = re.compile(r"postgres(?:ql)?://\S+", re.IGNORECASE)
 
 
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
             record.msg = SECRET_KEYS.sub("[redacted]", record.msg)
+            record.msg = DATABASE_URL_VALUE.sub("[redacted-database-url]", record.msg)
         if record.args:
             if isinstance(record.args, dict):
                 record.args = {k: _redact(k, v) for k, v in record.args.items()}
@@ -29,6 +31,8 @@ def _redact(key: str, value: Any) -> Any:
         return "[redacted]"
     if isinstance(value, str) and SECRET_KEYS.search(value):
         return "[redacted]"
+    if isinstance(value, str) and DATABASE_URL_VALUE.search(value):
+        return "[redacted-database-url]"
     return value
 
 

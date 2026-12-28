@@ -9,6 +9,7 @@ session:
   preopen: "09:00"
   market_open: "09:15"
   first_entry: "09:30"
+  afternoon_analysis: "11:30"
   last_entry: "14:45"
   flatten_cash: "15:10"
   flatten_options: "15:15"
@@ -23,14 +24,15 @@ risk:
   cash_notional_leverage: 1.0
   option_max_lots: 1
   option_max_premium_pct: 12.0
-  option_max_positions: 1
+  option_max_positions: 3
   combined_open_risk_pct: 1.5
-  daily_loss_pct: 1.5
+  daily_loss_pct: 3.0
   weekly_loss_pct: 4.0
   weekly_halt_enabled: false
   peak_drawdown_pct: 8.0
   max_order_volume_pct: 1.0
   nifty_lot_size: 65
+  banknifty_lot_size: 30
   mixed_regime_size_factor: 0.5
   high_event_size_factor: 0.5
 
@@ -61,20 +63,13 @@ universe:
   watchlist_limit: 40
   default_symbols:
     - NSE:NIFTY 50
-    - NSE:RELIANCE
-    - NSE:HDFCBANK
-    - NSE:ICICIBANK
-    - NSE:INFY
-    - NSE:TCS
-    - NSE:SBIN
-    - NSE:BHARTIARTL
-    - NSE:ITC
-    - NSE:LT
+    - NSE:NIFTY BANK
 
 setups:
   opening_range_breakout: true
   vwap_pullback: true
   failed_breakout: true
+  momentum_chase: true
   residual_momentum: true
   residual_reversion: true
   opening_range_minutes: 15
@@ -97,9 +92,17 @@ paper:
   enabled: true
   start_date: "2026-12-21"
   max_trades_per_day: 5
-  max_open_positions: 1
+  max_open_positions: 3
+  option_stop_pct: 5.0
+  option_target_pct: 10.0
   first_trade_min_rr: 1.5
   later_trade_min_rr: 1.2
   first_trade_min_confidence: 0.52
   later_trade_min_confidence: 0.50
   poll_seconds: 30
+  nifty_expiry_rule: "nearest"
+  banknifty_expiry_rule: "monthly"
+  option_max_spread_pct: 1.5
+  quote_max_age_seconds: 120
+  regime_refresh_minutes: 15
+  stop_loss_cooldown_minutes: 15

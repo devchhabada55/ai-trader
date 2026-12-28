@@ -55,11 +55,13 @@ class NewsIngestor:
                 elif isinstance(published, datetime):
                     published = published.isoformat()
                 try:
-                    conn.execute(
+                    conn.execute("SAVEPOINT news_insert")
+                    cursor = conn.execute(
                         """
                         INSERT INTO news_items
                         (id, source, title, url, published_at, body, content_hash, ingested_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(content_hash) DO NOTHING
                         """,
                         (
                             str(uuid4()),
@@ -72,8 +74,14 @@ class NewsIngestor:
                             now_ist().isoformat(),
                         ),
                     )
-                    stored += 1
+                    conn.execute("RELEASE SAVEPOINT news_insert")
+                    if getattr(cursor, "rowcount", 1) != 0:
+                        stored += 1
                 except Exception:
+                    try:
+                        conn.execute("ROLLBACK TO SAVEPOINT news_insert")
+                    except Exception:
+                        pass
                     continue
         return stored
 

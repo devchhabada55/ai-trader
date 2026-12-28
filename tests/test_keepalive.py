@@ -25,7 +25,8 @@ def test_installed_layout_still_loads_repo_config(monkeypatch, tmp_path):
 
     settings = reload_settings()
     assert settings.universe.default_symbols
-    assert "NSE:INFY" in settings.universe.default_symbols
+    assert "NSE:NIFTY 50" in settings.universe.default_symbols
+    assert "NSE:NIFTY BANK" in settings.universe.default_symbols
     empty = UniverseConfig()
     assert empty.default_symbols == DEFAULT_SYMBOLS
 

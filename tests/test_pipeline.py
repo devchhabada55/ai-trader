@@ -2,6 +2,8 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from trader.ops.pipeline import TradingPipeline
+from trader.paper.journal import PaperJournal
+from trader.paper.session import PaperSession
 from trader.schemas.proposal import TradeProposal
 from trader.strategy.regime import classify_regime
 
@@ -30,5 +32,23 @@ def test_l1_pipeline_paper_fills(tmp_db):
     result = pipe.handle_proposal(proposal, regime, last_price=1500, now=now)
     assert result["status"] == "paper_filled"
     assert pipe.paper.positions()
-    pipe.flatten("test")
+    journal = PaperJournal(tmp_db)
+    journal.open_trade(
+        {
+            "trade_id": "pipe-1",
+            "trade_date": "2026-12-21",
+            "instrument": "NSE:INFY",
+            "side": "BUY",
+            "setup": "opening_range_breakout",
+            "quantity": pipe.paper.positions()[0].quantity,
+            "entry": pipe.paper.positions()[0].average_price,
+            "stop_loss": 1490,
+            "target": 1520,
+            "research": {"thesis": "pipeline fill"},
+        }
+    )
+    session = PaperSession(paper=pipe.paper, journal=journal)
+    pipe.paper_session = session
+    pipe.flatten("test", prices={"NSE:INFY": 1500})
     assert pipe.paper.positions() == []
+    assert journal.open_trades() == []

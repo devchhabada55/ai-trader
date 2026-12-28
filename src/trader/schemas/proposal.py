@@ -17,6 +17,7 @@ SetupName = Literal[
     "failed_breakout",
     "residual_momentum",
     "residual_reversion",
+    "momentum_chase",
 ]
 
 
@@ -66,8 +67,14 @@ class TradeProposal(BaseModel):
         elif self.book == "index_option":
             if exchange != "NFO":
                 raise ValueError("index options must be NFO")
-            if not (symbol.startswith("NIFTY") and (symbol.endswith("CE") or symbol.endswith("PE"))):
-                raise ValueError("v1 options are Nifty CE/PE only")
+            nifty_ok = (
+                symbol.startswith("NIFTY")
+                and not symbol.startswith("NIFTYNXT")
+                and (symbol.endswith("CE") or symbol.endswith("PE"))
+            )
+            bank_ok = symbol.startswith("BANKNIFTY") and (symbol.endswith("CE") or symbol.endswith("PE"))
+            if not (nifty_ok or bank_ok):
+                raise ValueError("options are Nifty CE/PE or Bank Nifty monthly CE/PE only")
             if self.side != "BUY":
                 raise ValueError("v1 options are buy-only; writing is forbidden")
             if "FUT" in symbol:

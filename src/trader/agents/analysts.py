@@ -10,7 +10,7 @@ from trader.clock import now_ist
 from trader.config import get_settings
 from trader.schemas.cards import EventCard, TechnicalView, Watchlist, WatchlistItem
 from trader.strategy.regime import classify_regime
-from trader.strategy.setups import Bar, vwap
+from trader.strategy.setups import Bar, opening_range_bars, vwap
 
 
 class UniverseScreener:
@@ -34,8 +34,12 @@ class TechnicalAnalyst:
             trend = "down"
         else:
             trend = "range"
-        or_high = max((b.high for b in bars[:3]), default=None)
-        or_low = min((b.low for b in bars[:3]), default=None)
+        or_bars, _missing = opening_range_bars(
+            bars,
+            minutes=get_settings().setups.opening_range_minutes,
+        )
+        or_high = max((b.high for b in or_bars), default=None) if or_bars else None
+        or_low = min((b.low for b in or_bars), default=None) if or_bars else None
         vol_ratio = None
         if len(bars) >= 2:
             avg = sum(b.volume for b in bars[:-1]) / (len(bars) - 1)

@@ -25,6 +25,46 @@ INTERVAL_WINDOWS = {
     "day": 2000,
 }
 
+INTERVAL_MINUTES = {
+    "minute": 1,
+    "3minute": 3,
+    "5minute": 5,
+    "10minute": 10,
+    "15minute": 15,
+    "30minute": 30,
+    "60minute": 60,
+}
+
+
+def bar_start(ts: datetime) -> datetime:
+    return now_ist(ts)
+
+
+def bar_close_time(ts: datetime, minutes: int = 5) -> datetime:
+    return bar_start(ts) + timedelta(minutes=minutes)
+
+
+def is_bar_complete(ts: datetime, now: datetime, minutes: int = 5) -> bool:
+    return bar_close_time(ts, minutes) <= now_ist(now)
+
+
+def completed_candles(
+    rows: list[dict[str, Any]],
+    now: datetime,
+    interval: str = "5minute",
+) -> list[dict[str, Any]]:
+    minutes = INTERVAL_MINUTES.get(interval, 5)
+    kept = []
+    for row in rows:
+        ts = row.get("ts") or row.get("date")
+        if isinstance(ts, str):
+            ts = datetime.fromisoformat(ts)
+        if ts is None:
+            continue
+        if is_bar_complete(ts, now, minutes):
+            kept.append(row)
+    return kept
+
 
 class CandleLoader:
     def __init__(
@@ -67,7 +107,12 @@ class CandleLoader:
         return len(candles)
 
     def load_range(
-        self, instrument: str, interval: str, start: datetime, end: datetime
+        self,
+        instrument: str,
+        interval: str,
+        start: datetime,
+        end: datetime,
+        completed_only: bool = False,
     ) -> list[dict]:
         with get_conn(self.path) as conn:
             rows = conn.execute(
@@ -78,7 +123,10 @@ class CandleLoader:
                 """,
                 (instrument, interval, start.isoformat(), end.isoformat()),
             ).fetchall()
-        return [dict(r) for r in rows]
+        payload = [dict(r) for r in rows]
+        if completed_only:
+            return completed_candles(payload, end, interval)
+        return payload
 
     def fetch_and_store(
         self,

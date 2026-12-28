@@ -1,6 +1,6 @@
 # Intraday Zerodha Trading System
 
-Engineering system for NSE cash MIS (long and short) plus defined-risk Nifty CE/PE buys. LLMs research off the live path. Deterministic code sizes, vetoes, and executes. This is not financial advice.
+Engineering system for defined-risk Nifty and Bank Nifty CE/PE buys. Paper trading can hold up to 3 F&O positions at once, with a 5% stop and 10% target. Before 11:30 IST the loop chases morning momentum. After 11:30 it analyses 5/10/15-minute charts, with an optional LLM overlay, and then takes only the planned side. Deterministic code sizes, vetoes, and executes. This is not financial advice.
 
 ## What you need
 
@@ -37,13 +37,16 @@ Paper trading needs an always-on process. Use two Render services:
 - **trader-phone**: https://trader-phone.onrender.com — open this on your phone.
 - **trader-paper**: https://trader-paper-c53f.onrender.com — this runs the paper loop and serves the dashboard.
 
-Free web services sleep after 15 minutes without traffic, cannot attach a disk, and lose local SQLite on restart. The app now pings its own public `/health` URL every 8 minutes from 08:30 to 15:45 IST so paper trading can stay awake through 15:30. GitHub Actions also pings `https://trader-paper-c53f.onrender.com/health` as a backup. Upgrade to Starter and add a disk before relying on stored trade history across restarts.
+Free web services sleep after 15 minutes without traffic and cannot attach a disk. Paper trade history is stored in PostgreSQL when `DATABASE_BACKEND=postgres`. The filesystem JSON/CSV ledger is an export only. The app pings its own public `/health` URL every 8 minutes from 08:30 to 15:45 IST so paper trading can stay awake through 15:30. GitHub Actions also pings `https://trader-paper-c53f.onrender.com/health` as a backup.
 
 1. Push this repo to GitHub.
 2. In Render, create a Blueprint from `render.yaml`. The current Blueprint uses the free plan.
-3. Set secrets: `KITE_API_KEY`, `KITE_API_SECRET`, `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, `SESSION_ENCRYPTION_KEY`.
-4. In the Kite developer console set the redirect URL to `https://trader-paper-c53f.onrender.com/kite/callback`.
-5. On the phone: open https://trader-phone.onrender.com, sign in, complete Zerodha 2FA, then leave it. Reopen anytime to see paper status.
+3. Set secrets: `KITE_API_KEY`, `KITE_API_SECRET`, `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD`, `SESSION_ENCRYPTION_KEY`, and `DATABASE_URL`.
+4. Confirm `DATABASE_BACKEND=postgres`, `DATABASE_SSL_MODE=require`, `LIVE_ORDERS_ENABLED=false`, `PAPER_LOOP_CLEAN=false`, and `AUTONOMY_LEVEL=L1`.
+5. After the first successful deploy, initialize the paper account once with `PAPER_ACCOUNT_INITIALIZE=true`, then remove that variable. Do not leave it enabled.
+6. In the Kite developer console set the redirect URL to `https://trader-paper-c53f.onrender.com/kite/callback`.
+7. On the phone: open https://trader-phone.onrender.com, sign in, complete Zerodha 2FA, then leave it. Reopen anytime to see paper status.
+8. Open **History** on the dashboard to see every saved day, trade, P&amp;L, and analysis. Download the JSON/CSV ledger if you want a copy off the server.
 
 Kite tokens expire at 06:00 IST. Log in again each morning before 09:15. Live orders stay off.
 

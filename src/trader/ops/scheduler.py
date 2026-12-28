@@ -16,19 +16,13 @@ from trader.execution.kite_client import KiteGateway
 log = logging.getLogger(__name__)
 
 
-def refresh_instruments(gateway: KiteGateway | None = None) -> dict:
+def refresh_instruments(gateway: KiteGateway | None = None, force: bool = False) -> dict:
     gateway = gateway or KiteGateway()
     store = InstrumentStore()
-    try:
-        rows = gateway.instruments()
-        count = store.replace_all(rows)
-        kv_set("instruments_refresh", {"ok": True, "count": count, "at": now_ist().isoformat()})
-        return {"ok": True, "count": count}
-    except Exception as exc:
-        log.exception("Instrument refresh failed")
-        kv_set("instruments_refresh", {"ok": False, "error": str(exc), "at": now_ist().isoformat()})
-        audit("job_failure", {"job": "instruments", "error": str(exc)})
-        return {"ok": False, "error": str(exc)}
+    result = store.refresh_if_needed(gateway.instruments, force=force)
+    if not result.get("ok"):
+        audit("job_failure", {"job": "instruments", "error": result.get("error")})
+    return result
 
 
 def refresh_news() -> dict:

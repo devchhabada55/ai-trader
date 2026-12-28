@@ -23,6 +23,27 @@
     {% else %}
       <p class="muted">No news cards yet. Nightly ingest fills this list.</p>
     {% endfor %}
+    {% set signals = ((report.decision_context or {}).recent_signals) or (snap.recent_signals if snap else []) %}
+    <h3>Signal &amp; contract decisions</h3>
+    {% if signals %}
+      <table>
+        <tr><th>Contract</th><th>Expiry</th><th>Bid</th><th>Ask</th><th>Spread %</th><th>Regime</th><th>Strategy</th><th>Status / Reason</th></tr>
+        {% for s in signals %}
+          <tr>
+            <td>{{ s.instrument }}</td>
+            <td>{{ s.expiry or '-' }}</td>
+            <td>{{ s.bid if s.bid is not none else '-' }}</td>
+            <td>{{ s.ask if s.ask is not none else '-' }}</td>
+            <td>{{ s.spread_pct if s.spread_pct is not none else '-' }}</td>
+            <td>{{ s.regime or '-' }}</td>
+            <td>{{ s.strategy or '-' }}</td>
+            <td>{{ s.status }}{% if s.reason %} · {{ s.reason }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% else %}
+      <p class="muted">No contract decisions recorded yet.</p>
+    {% endif %}
   {% else %}
     <p class="muted">No report yet.</p>
   {% endif %}

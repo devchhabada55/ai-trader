@@ -52,6 +52,10 @@ class SessionClock:
         t = ts.time()
         return parse_hhmm(self.cfg.first_entry) <= t <= parse_hhmm(self.cfg.last_entry)
 
+    def is_afternoon(self, now: datetime | None = None) -> bool:
+        ts = self.at(now)
+        return ts.time() >= parse_hhmm(self.cfg.afternoon_analysis)
+
     def should_flatten_cash(self, now: datetime | None = None) -> bool:
         ts = self.at(now)
         return self.is_weekday(ts) and ts.time() >= parse_hhmm(self.cfg.flatten_cash)

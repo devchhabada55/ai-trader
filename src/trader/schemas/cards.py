@@ -57,3 +57,4 @@ class RegimeTag(BaseModel):
     allow_ce: bool
     allow_pe: bool
     size_factor: float
+    regime_confidence: float | None = None

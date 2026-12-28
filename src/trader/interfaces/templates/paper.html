@@ -26,6 +26,15 @@
     <h2>Today {{ snap.trade_date }}</h2>
     <p>Status code: <strong>{{ snap.status }}</strong></p>
     <p>Research ready: <strong>{{ 'Yes' if snap.research_ready else 'Not yet' }}</strong></p>
+    {% if snap.regime %}
+      <p>Regime: <strong>{{ snap.regime.regime }}</strong>{% if snap.regime.nifty_change_pct is not none %} ({{ snap.regime.nifty_change_pct }}%){% endif %}</p>
+    {% endif %}
+    {% if snap.afternoon_plan %}
+      <p>Afternoon plan: Nifty <strong>{{ snap.afternoon_plan.nifty.prefer }}</strong> · Bank Nifty <strong>{{ snap.afternoon_plan.banknifty.prefer }}</strong></p>
+      <p class="muted">Source {{ snap.afternoon_plan.source }} · slot {{ snap.afternoon_plan.slot }}</p>
+    {% else %}
+      <p class="muted">Until 11:30 IST the engine chases morning momentum. After 11:30 it reads 5/10/15-minute charts.</p>
+    {% endif %}
     <p>Weekly 4% halt: {{ 'on' if snap.weekly_halt_enabled else 'off for paper' }}</p>
     <p class="muted">This page refreshes every 20 seconds. You can close it; the server keeps scanning.</p>
   </div>
@@ -36,12 +45,22 @@
     <p>Slots left: {{ snap.slots_left }}</p>
     <p>Realized P&amp;L today: <strong>{{ snap.pnl_today }}</strong></p>
     <p>Realized P&amp;L total: <strong>{{ snap.pnl_total }}</strong></p>
+    <p>Risk status: <strong class="{{ 'danger' if snap.risk_status == 'incomplete' else 'ok' }}">{{ snap.risk_status or ('complete' if snap.risk_complete else 'incomplete') }}</strong></p>
+    <p>Unrealized P&amp;L: <strong>{{ snap.unrealized_pnl if snap.unrealized_pnl is not none else 'incomplete' }}</strong></p>
+    <p>Net daily P&amp;L: <strong>{{ snap.net_daily_pnl if snap.net_daily_pnl is not none else 'incomplete' }}</strong></p>
+    <p>Available cash: <strong>{{ snap.cash }}</strong></p>
+    <p>Equity: <strong>{{ snap.equity if snap.equity is not none else 'incomplete' }}</strong></p>
+    {% if snap.missing_marks %}
+      <p class="danger">Missing marks: {{ snap.missing_marks | join(', ') }}. Unrealized P&amp;L is not reliable until these quotes return.</p>
+    {% endif %}
+    <p>Peak equity: <strong>{{ snap.peak_equity }}</strong></p>
+    <p><a href="/history">Open full trade history</a></p>
   </div>
 </section>
 <section class="card table-wrap">
-  <h2>Open paper position</h2>
+  <h2>Open paper positions</h2>
   <table>
-    <tr><th>Instrument</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th></tr>
+    <tr><th>Instrument</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Mark</th></tr>
     {% for p in snap.open_positions %}
       <tr>
         <td>{{ p.instrument }}</td>
@@ -49,14 +68,16 @@
         <td>{{ p.average_price }}</td>
         <td>{{ p.stop_loss }}</td>
         <td>{{ p.target }}</td>
+        <td>{{ 'missing' if p.instrument in (snap.missing_marks or []) else 'ok' }}</td>
       </tr>
     {% else %}
-      <tr><td colspan="5" class="muted">Flat. No paper position is open.</td></tr>
+      <tr><td colspan="6" class="muted">Flat. No paper F&O position is open.</td></tr>
     {% endfor %}
   </table>
 </section>
 <section class="card table-wrap">
   <h2>Paper trades</h2>
+  <p class="muted">This table keeps the latest trades. Full day-wise history and analysis stay on the History page.</p>
   <table>
     <tr><th>Date</th><th>Instrument</th><th>Side</th><th>Setup</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th>Reason</th></tr>
     {% for t in snap.recent %}
@@ -68,10 +89,30 @@
         <td>{{ t.entry }}</td>
         <td>{{ t.exit_price or '-' }}</td>
         <td>{{ t.pnl if t.pnl is not none else '-' }}</td>
-        <td>{{ t.exit_reason or t.status }}</td>
+        <td>{{ t.exit_reason or t.status }}{% if t.flags %} · {{ t.flags }}{% endif %}</td>
       </tr>
     {% else %}
       <tr><td colspan="8" class="muted">No paper trades yet. The engine waits for a quality setup after 09:30 IST.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="card table-wrap">
+  <h2>Signal &amp; entry decisions</h2>
+  <table>
+    <tr><th>Contract</th><th>Expiry</th><th>Bid</th><th>Ask</th><th>Spread %</th><th>Regime</th><th>Strategy</th><th>Status / Reason</th></tr>
+    {% for s in snap.recent_signals %}
+      <tr>
+        <td>{{ s.instrument }}</td>
+        <td>{{ s.expiry or '-' }}</td>
+        <td>{{ s.bid if s.bid is not none else '-' }}</td>
+        <td>{{ s.ask if s.ask is not none else '-' }}</td>
+        <td>{{ s.spread_pct if s.spread_pct is not none else '-' }}</td>
+        <td>{{ s.regime or '-' }}</td>
+        <td>{{ s.strategy or '-' }}</td>
+        <td>{{ s.status }}{% if s.reason %} · {{ s.reason }}{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">No signal evaluations recorded today yet.</td></tr>
     {% endfor %}
   </table>
 </section>

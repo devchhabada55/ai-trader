@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from trader.backtest.costs import option_round_trip_cost
 from trader.clock import get_clock, now_ist
 from trader.config import get_settings
 from trader.schemas.cards import RegimeTag
@@ -27,16 +28,22 @@ class RiskState:
     cash: float
     realized_pnl_today: float = 0.0
     realized_pnl_week: float = 0.0
+    unrealized_pnl: float = 0.0
     peak_equity: float = 0.0
     halted: bool = False
     halt_reason: str | None = None
     kill_switch: bool = False
+    incomplete: bool = False
+    incomplete_reason: str | None = None
     open_positions: list[OpenRisk] = field(default_factory=list)
     excluded_symbols: set[str] = field(default_factory=set)
     trades_today: int = 0
 
     def equity(self) -> float:
-        return self.capital + self.realized_pnl_today
+        return self.capital + self.realized_pnl_week + self.unrealized_pnl
+
+    def net_daily_pnl(self) -> float:
+        return self.realized_pnl_today + self.unrealized_pnl
 
 
 class RiskEngine:
@@ -62,6 +69,8 @@ class RiskEngine:
             return self._reject(proposal, ["kill switch is active"])
         if state.halted:
             return self._reject(proposal, [state.halt_reason or "trading halted"])
+        if state.incomplete:
+            return self._reject(proposal, [state.incomplete_reason or "risk state incomplete"])
         if proposal.expires_at <= ts:
             return self._reject(proposal, ["proposal expired"])
         if not self.clock.can_enter(ts):
@@ -70,11 +79,11 @@ class RiskEngine:
             return self._reject(proposal, ["instrument excluded by universe filters"])
 
         daily_limit = state.capital * cfg.daily_loss_pct / 100.0
-        if state.realized_pnl_today <= -daily_limit:
+        if state.net_daily_pnl() <= -daily_limit:
             return self._reject(proposal, ["daily loss limit reached"])
         if cfg.weekly_halt_enabled:
             weekly_limit = state.capital * cfg.weekly_loss_pct / 100.0
-            if state.realized_pnl_week <= -weekly_limit:
+            if state.realized_pnl_week + state.unrealized_pnl <= -weekly_limit:
                 return self._reject(proposal, ["weekly loss halt"])
         max_trades = self.settings.paper.max_trades_per_day
         if state.trades_today >= max_trades:
@@ -104,7 +113,7 @@ class RiskEngine:
         size_factor = regime.size_factor if regime else 1.0
         if proposal.book == "cash_mis":
             return self._size_cash(proposal, state, size_factor, avg_volume)
-        return self._size_option(proposal, state, size_factor, option_lot)
+        return self._size_option(proposal, state, size_factor, option_lot, last_price)
 
     def _size_cash(
         self,
@@ -151,28 +160,56 @@ class RiskEngine:
         state: RiskState,
         size_factor: float,
         option_lot: int | None,
+        last_price: float | None = None,
     ) -> RiskDecision:
         cfg = self.settings.risk
         option_positions = [p for p in state.open_positions if p.book == "index_option"]
         if len(option_positions) >= cfg.option_max_positions:
             return self._reject(proposal, ["max option positions reached"])
-        lot = option_lot or cfg.nifty_lot_size
-        premium = proposal.entry_price * lot * cfg.option_max_lots
-        max_outlay = state.capital * cfg.option_max_premium_pct / 100.0
-        if premium > max_outlay:
-            return self._reject(proposal, ["1 lot premium exceeds option budget"])
-        if premium > state.cash:
+        if option_lot:
+            lot = option_lot
+        elif "BANKNIFTY" in proposal.instrument:
+            lot = cfg.banknifty_lot_size
+        else:
+            lot = cfg.nifty_lot_size
+        fill_price = last_price if last_price is not None else proposal.entry_price
+        lots = max(int(cfg.option_max_lots), 0)
+        quantity = lot * lots
+        if quantity <= 0:
+            return self._reject(proposal, ["option quantity is zero after limits"])
+        premium = fill_price * quantity
+        charges = option_round_trip_cost(premium, premium)["total"]
+        total_cost = premium + charges
+        max_outlay = state.capital * cfg.option_max_premium_pct / 100.0 * max(size_factor, 0.0)
+        if total_cost > state.cash:
             return self._reject(proposal, ["insufficient cash for option premium"])
-        stop_dist = abs(proposal.entry_price - proposal.stop_loss)
-        risk_rupees = min(premium, stop_dist * lot)
-        used = sum(p.risk_rupees for p in state.open_positions)
-        if used + risk_rupees > max_outlay + 1e-6:
-            return self._reject(proposal, ["option risk exceeds defined-risk budget"])
+        if total_cost > max_outlay:
+            reason = (
+                "1 lot premium and charges exceed option budget"
+                if size_factor >= 1.0
+                else "1 lot premium and charges exceed size-factor option budget"
+            )
+            return self._reject(proposal, [reason])
+        used_premium = sum(p.notional for p in option_positions)
+        combined_cap = (
+            state.capital * cfg.option_max_premium_pct / 100.0 * cfg.option_max_positions
+        )
+        if used_premium + premium > combined_cap + 1e-6:
+            return self._reject(proposal, ["combined option premium exceeds defined-risk budget"])
+        stop_dist = abs(fill_price - proposal.stop_loss)
+        stop_risk = stop_dist * quantity
+        risk_rupees = min(premium, stop_risk)
+        risk_cap = state.capital * cfg.combined_open_risk_pct / 100.0 * max(size_factor, 0.0)
+        used_risk = sum(p.risk_rupees for p in state.open_positions)
+        if used_risk + risk_rupees > risk_cap + 1e-6:
+            return self._reject(proposal, ["aggregate open risk exceeds combined limit"])
+        if risk_rupees > risk_cap + 1e-6:
+            return self._reject(proposal, ["1 lot exceeds the permitted risk limit"])
         return RiskDecision(
             proposal_id=proposal.proposal_id,
             action="approve",
-            quantity=lot,
-            reasons=["defined-risk option buy: max loss is premium, quantity is 1 lot"],
+            quantity=quantity,
+            reasons=["defined-risk option buy: stop risk is checked against premium and aggregate limits"],
             risk_rupees=risk_rupees,
             notional=premium,
         )

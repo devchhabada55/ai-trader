@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from trader.backtest.costs import apply_slippage, equity_round_trip_cost
 from trader.config import get_settings
@@ -125,12 +125,13 @@ class BacktestEngine:
                     state.open_positions = []
                 continue
 
-            proposals = self.setups.evaluate(instrument, history, regime, now=now)
+            eval_now = now + timedelta(minutes=5)
+            proposals = self.setups.evaluate(instrument, history, regime, now=eval_now)
             for proposal in proposals:
                 if enabled_setups is not None and proposal.setup not in enabled_setups:
                     continue
                 decision = self.risk.evaluate(
-                    proposal, state, regime=regime, last_price=last.close, now=now
+                    proposal, state, regime=regime, last_price=last.close, now=eval_now
                 )
                 if decision.action == "reject" or decision.quantity <= 0:
                     continue

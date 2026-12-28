@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ day.trade_date }}{% endblock %}
+{% block body %}
+<section class="card">
+  <p><a href="/history">Back to all days</a></p>
+  <h1>{{ day.trade_date }}</h1>
+  <p>Day P&amp;L: <strong>{{ day.pnl }}</strong></p>
+  <p>Trades {{ day.trades_count }} · wins {{ day.wins }} · losses {{ day.losses }} · open {{ day.open_count }}</p>
+</section>
+<section class="card">
+  <h2>Day analysis</h2>
+  {% if day.analysis %}
+    <p>Regime: <strong>{{ (day.analysis.regime or {}).regime or '-' }}</strong>
+      {% if (day.analysis.regime or {}).nifty_change_pct is not none %}
+        · Nifty {{ day.analysis.regime.nifty_change_pct }}%
+      {% endif %}
+    </p>
+    {% if day.analysis.afternoon_plan %}
+      <p>Afternoon plan: Nifty <strong>{{ day.analysis.afternoon_plan.nifty.prefer }}</strong>
+        · Bank Nifty <strong>{{ day.analysis.afternoon_plan.banknifty.prefer }}</strong>
+        · {{ day.analysis.afternoon_plan.source }}</p>
+      <p class="muted">{{ day.analysis.afternoon_plan.notes or '' }}</p>
+    {% else %}
+      <p class="muted">No afternoon 5/10/15-minute plan was saved for this day.</p>
+    {% endif %}
+    {% if day.analysis.notes %}<p>{{ day.analysis.notes }}</p>{% endif %}
+    {% if day.analysis.technical_views %}
+      <h3>Technical views</h3>
+      <ul>
+        {% for view in day.analysis.technical_views %}
+          <li>{{ view.instrument }} · {{ view.trend }} · {{ view.notes }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% else %}
+    <p class="muted">No day analysis was saved.</p>
+  {% endif %}
+</section>
+<section class="card table-wrap">
+  <h2>Trades</h2>
+  {% for t in day.trades %}
+    <article class="card" style="margin-bottom:12px">
+      <p><strong>{{ t.instrument }}</strong> · {{ t.setup }} · {{ t.status }}</p>
+      <p>Qty {{ t.quantity }} · entry {{ t.entry }} · stop {{ t.stop_loss }} · target {{ t.target }}</p>
+      <p>Exit {{ t.exit_price or '-' }} · P&amp;L {{ t.pnl if t.pnl is not none else '-' }} · {{ t.exit_reason or t.status }}{% if t.flags %} · {{ t.flags }}{% endif %}</p>
+      <p>{{ t.thesis or 'No thesis saved.' }}</p>
+      {% if t.invalidation %}<p class="muted">Invalidation: {{ t.invalidation }}</p>{% endif %}
+      {% if t.analysis %}
+        <p class="muted">R:R {{ t.analysis.reward_risk or '-' }} · regime {{ t.analysis.regime or '-' }}</p>
+        {% if t.analysis.technical %}
+          <p class="muted">Chart: {{ t.analysis.technical.trend }} · {{ t.analysis.technical.notes }}</p>
+        {% endif %}
+        {% if t.analysis.afternoon_plan %}
+          <p class="muted">Afternoon side: Nifty {{ t.analysis.afternoon_plan.nifty }} · Bank Nifty {{ t.analysis.afternoon_plan.banknifty }}</p>
+        {% endif %}
+      {% endif %}
+    </article>
+  {% else %}
+    <p class="muted">No trades on this day.</p>
+  {% endfor %}
+</section>
+{% endblock %}

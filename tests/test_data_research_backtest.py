@@ -15,7 +15,7 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 def _bars(n=20, start_price=1500.0):
-    start = datetime(2026, 12, 21, 9, 30, tzinfo=IST)
+    start = datetime(2026, 12, 21, 9, 15, tzinfo=IST)
     bars = []
     price = start_price
     for i in range(n):

@@ -32,7 +32,7 @@ STATUS_COPY = {
     ),
     "waiting_for_entry_window": (
         "Watching the open",
-        "Live data is connected. Research and new paper entries start at 09:30 IST.",
+        "Live data is connected. Morning momentum entries start at 09:30 IST. After 11:30 the 5/10/15-minute charts set the rest-of-day side.",
         "You can close this page. The server keeps running.",
     ),
     "researching": (
@@ -47,7 +47,7 @@ STATUS_COPY = {
     ),
     "no_quality_setup": (
         "No clean setup",
-        "The watchlist was scanned. Weak setups were skipped. 5 trades is a cap, not a target.",
+        "Nifty and Bank Nifty CE/PE were scanned. Weak setups were skipped. 5 trades is a cap, not a target.",
         "Leave the page open or come back later. Scanning continues.",
     ),
     "risk_rejected": (
@@ -57,12 +57,12 @@ STATUS_COPY = {
     ),
     "in_trade": (
         "In a paper trade",
-        "One paper position is open. Exit is stop, target, 15:10 IST for cash, or 15:15 IST for options.",
-        "Live Zerodha orders are still off.",
+        "A paper F&O position is open. Exit is 5% stop, 10% target, or 15:15 IST flatten.",
+        "Live Zerodha orders are still off. Scanning continues for free slots.",
     ),
     "managing_open_trade": (
-        "Managing open trade",
-        "A paper position is already open, so no new entry is taken.",
+        "Managing open trades",
+        "Open F&O paper positions are being managed. New entries fill any free slot up to 3.",
         "Watch stop, target, and P&L on this page.",
     ),
     "daily_cap_reached": (
@@ -79,6 +79,16 @@ STATUS_COPY = {
         "Kill switch on",
         "New entries are blocked and paper positions were flattened.",
         "Release the kill switch only if you want scanning to resume.",
+    ),
+    "reconcile_error": (
+        "Account reconciliation failed",
+        "Journal, cash, or positions disagree. New entries are blocked and records were kept for review.",
+        "Inspect the paper journal and logs before restarting entries.",
+    ),
+    "risk_incomplete": (
+        "Risk marks incomplete",
+        "An open position could not be marked from available quotes. New entries are blocked.",
+        "Open positions are still managed when a usable quote returns.",
     ),
     "flat": (
         "Flat",

@@ -66,7 +66,12 @@ class ResearchPipeline:
             )
             for card in cards:
                 conn.execute(
-                    "INSERT OR REPLACE INTO event_cards (id, payload, created_at) VALUES (?, ?, ?)",
+                    """
+                    INSERT INTO event_cards (id, payload, created_at) VALUES (?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        payload=excluded.payload,
+                        created_at=excluded.created_at
+                    """,
                     (card.card_id, card.model_dump_json(), card.created_at.isoformat()),
                 )
         return report
@@ -77,3 +82,32 @@ class ResearchPipeline:
                 "SELECT payload FROM research_reports ORDER BY created_at DESC LIMIT 1"
             ).fetchone()
         return json.loads(row["payload"]) if row else None
+
+    def report_on(self, trade_date: str) -> dict | None:
+        with get_conn(self.path) as conn:
+            row = conn.execute(
+                "SELECT payload FROM research_reports WHERE trade_date=? ORDER BY created_at DESC LIMIT 1",
+                (trade_date,),
+            ).fetchone()
+        return json.loads(row["payload"]) if row else None
+
+    def update_report(self, report: dict) -> None:
+        report_id = report.get("report_id") or str(uuid4())
+        trade_date = str(report.get("trade_date") or now_ist().date().isoformat())
+        created_at = str(report.get("created_at") or now_ist().isoformat())
+        payload = dict(report)
+        payload["report_id"] = report_id
+        payload["trade_date"] = trade_date
+        payload["created_at"] = created_at
+        with get_conn(self.path) as conn:
+            conn.execute(
+                """
+                INSERT INTO research_reports (id, trade_date, payload, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    trade_date=excluded.trade_date,
+                    payload=excluded.payload,
+                    created_at=excluded.created_at
+                """,
+                (report_id, trade_date, json.dumps(payload, default=str), created_at),
+            )

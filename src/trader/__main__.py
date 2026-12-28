@@ -11,15 +11,30 @@ from trader.config import get_settings
 from trader.db import init_db
 from trader.interfaces.app import create_app
 from trader.logging_setup import setup_logging
+from trader.ops.db_check import main as db_check_main
 from trader.ops.scheduler import nightly, refresh_instruments
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Intraday Zerodha trader")
+    parser.add_argument(
+        "command",
+        nargs="?",
+        default="serve",
+        choices=["serve", "nightly", "instruments", "db-check", "init-paper-account"],
+    )
+    args = parser.parse_args()
+    if args.command == "db-check":
+        setup_logging()
+        raise SystemExit(db_check_main())
     setup_logging()
     init_db()
-    parser = argparse.ArgumentParser(description="Intraday Zerodha trader")
-    parser.add_argument("command", nargs="?", default="serve", choices=["serve", "nightly", "instruments"])
-    args = parser.parse_args()
+    if args.command == "init-paper-account":
+        from trader.paper.account import initialize_paper_account
+
+        marker = initialize_paper_account(get_settings().trading.capital)
+        print(f"paper account initialized source={marker.get('source')}")
+        return
     if args.command == "nightly":
         print(nightly())
         return

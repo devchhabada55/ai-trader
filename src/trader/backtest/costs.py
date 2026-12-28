@@ -43,8 +43,7 @@ def option_round_trip_cost(
     sebi = (buy_premium + sell_premium) * cfg.equity_sebi_per_crore / 10_000_000
     stamp = buy_premium * cfg.option_stamp_buy_pct / 100.0
     gst = (brokerage + exchange + sebi) * cfg.gst_pct / 100.0
-    slip = (buy_premium + sell_premium) * cfg.slippage_bps / 10_000.0
-    total = brokerage + stt + exchange + sebi + stamp + gst + slip
+    total = brokerage + stt + exchange + sebi + stamp + gst
     return {
         "brokerage": brokerage,
         "stt": stt,
@@ -52,7 +51,7 @@ def option_round_trip_cost(
         "sebi": sebi,
         "stamp": stamp,
         "gst": gst,
-        "slippage": slip,
+        "slippage": 0.0,
         "total": total,
     }
 

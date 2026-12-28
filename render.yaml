@@ -20,8 +20,16 @@ services:
         value: "false"
       - key: AUTONOMY_LEVEL
         value: L1
+      - key: PAPER_LOOP_CLEAN
+        value: "false"
       - key: PAPER_SESSION_ENABLED
         value: "true"
+      - key: DATABASE_BACKEND
+        value: postgres
+      - key: DATABASE_SSL_MODE
+        value: require
+      - key: DATABASE_URL
+        sync: false
       - key: KEEPALIVE_ENABLED
         value: "true"
       - key: KITE_API_KEY

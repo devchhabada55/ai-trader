@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>Paper trade history</h1>
+  <p>Every paper trade, day P&amp;L, and analysis is saved here. Open a date to see that day's full record.</p>
+  <p>Total realized P&amp;L: <strong>{{ history.pnl_total }}</strong></p>
+  <p class="muted">Updated {{ history.updated_at or 'not yet' }}</p>
+  <p>
+    <a href="/ledger/paper_history.json">Download JSON</a>
+    <a href="/ledger/paper_history.csv">Download CSV</a>
+  </p>
+  <p class="muted">Keep a downloaded copy if you want the record after a free Render restart. Those restarts can wipe server files.</p>
+</section>
+<section class="card table-wrap">
+  <h2>Days</h2>
+  <table>
+    <tr><th>Date</th><th>Trades</th><th>Wins</th><th>Losses</th><th>P&amp;L</th><th></th></tr>
+    {% for day in days %}
+      <tr>
+        <td>{{ day.trade_date }}</td>
+        <td>{{ day.trades_count }}</td>
+        <td>{{ day.wins }}</td>
+        <td>{{ day.losses }}</td>
+        <td>{{ day.pnl }}</td>
+        <td><a href="/history/{{ day.trade_date }}">Open</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No paper trades saved yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -24,6 +24,7 @@ from trader.ops.keepalive import start_keepalive
 from trader.ops.kill_switch import KillSwitch
 from trader.ops.pipeline import TradingPipeline
 from trader.ops.scheduler import refresh_news
+from trader.paper.account import initialize_paper_account
 from trader.paper.session import PaperSession
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -52,8 +53,16 @@ def create_app(
     start_paper_loop: bool | None = None,
 ) -> FastAPI:
     setup_logging()
-    init_db()
+    try:
+        init_db()
+    except Exception:
+        raise RuntimeError("Database initialization failed; paper loop was not started") from None
     settings = get_settings()
+    if os.getenv("PAPER_ACCOUNT_INITIALIZE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        try:
+            initialize_paper_account(settings.trading.capital)
+        except RuntimeError:
+            pass
     app = FastAPI(title="Intraday Zerodha Trader")
     app.add_middleware(
         SessionMiddleware,
@@ -79,6 +88,9 @@ def create_app(
     kill = KillSwitch()
     research = ResearchPipeline()
     paper = paper_session or PaperSession(kite=kite, paper=trade.paper)
+    trade.paper_session = paper
+    app.state.paper = paper
+    app.state.pipeline = trade
     if start_paper_loop is None:
         start_paper_loop = os.getenv("PAPER_SESSION_ENABLED", "true").lower() not in {"0", "false", "no"}
     if start_paper_loop and settings.paper.enabled:
@@ -209,10 +221,12 @@ def create_app(
 
     @app.get("/research", response_class=HTMLResponse)
     def research_page(request: Request, _: bool = Depends(authed)):
+        snap = paper.snapshot()
+        report = research.latest_report()
         return render_page(
             request,
             "research.html",
-            ctx(request, report=research.latest_report()),
+            ctx(request, report=report, snap=snap),
         )
 
     @app.post("/research/run")
@@ -241,6 +255,47 @@ def create_app(
         snap["live_orders"] = settings.trading.live_orders_enabled
         return snap
 
+    @app.get("/history", response_class=HTMLResponse)
+    def history_page(request: Request, _: bool = Depends(authed)):
+        history = paper.journal.history()
+        days = list(reversed(list((history.get("days") or {}).values())))
+        return render_page(
+            request,
+            "history.html",
+            ctx(request, history=history, days=days),
+        )
+
+    @app.get("/history/{trade_date}", response_class=HTMLResponse)
+    def history_day_page(trade_date: str, request: Request, _: bool = Depends(authed)):
+        history = paper.journal.history()
+        day = (history.get("days") or {}).get(trade_date) or {
+            "trade_date": trade_date,
+            "pnl": 0,
+            "trades_count": 0,
+            "wins": 0,
+            "losses": 0,
+            "open_count": 0,
+            "analysis": {},
+            "trades": [],
+        }
+        return render_page(request, "history_day.html", ctx(request, day=day))
+
+    @app.get("/api/history")
+    def api_history(_: bool = Depends(authed)):
+        return paper.journal.history()
+
+    @app.get("/ledger/{name}")
+    def ledger_download(name: str, _: bool = Depends(authed)):
+        if name not in {"paper_history.json", "paper_history.csv"}:
+            raise HTTPException(404, "unknown ledger file")
+        path = paper.journal.ledger.root / name
+        if not path.exists():
+            paper.journal.ledger.save_history(paper.journal.all_trades())
+        if not path.exists():
+            raise HTTPException(404, "ledger file is not ready")
+        media = "application/json" if name.endswith(".json") else "text/csv"
+        return FileResponse(path, media_type=media, filename=name)
+
     @app.get("/risk", response_class=HTMLResponse)
     def risk_page(request: Request, _: bool = Depends(authed)):
         return render_page(
@@ -250,21 +305,25 @@ def create_app(
                 request,
                 capital=settings.trading.capital,
                 cash_risk=settings.risk.cash_risk_pct,
-                max_pos=settings.risk.cash_max_positions,
+                max_pos=settings.paper.max_open_positions,
                 opt_pct=settings.risk.option_max_premium_pct,
+                opt_stop=settings.paper.option_stop_pct,
+                opt_target=settings.paper.option_target_pct,
                 daily=settings.risk.daily_loss_pct,
                 weekly=settings.risk.weekly_loss_pct,
                 weekly_enabled=settings.risk.weekly_halt_enabled,
                 paper_positions=trade.paper.positions(),
                 pnl=round(trade.paper.realized_pnl, 2),
                 pending=list(trade.pending.keys()),
+                risk_status=paper.snapshot().get("risk_status"),
+                missing_marks=paper.snapshot().get("missing_marks") or [],
             ),
         )
 
     @app.post("/kill")
     def engage_kill(_: bool = Depends(authed)):
         kill.engage("dashboard")
-        trade.flatten("dashboard kill")
+        paper.emergency_flatten("dashboard kill")
         return RedirectResponse("/", status_code=303)
 
     @app.post("/kill/release")

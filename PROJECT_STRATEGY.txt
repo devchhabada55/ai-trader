@@ -1,0 +1,392 @@
+PROJECT STRATEGY AND END-TO-END PROCESS
+=======================================
+
+This file describes the current paper-trading system in e:\Trading.
+It is an engineering record of how the project works. It is not financial advice.
+
+Last updated: 28 Dec 2026, after paper-fill, cost, and futures-VWAP fixes
+
+
+1. WHAT THIS PROJECT IS
+-----------------------
+
+This is an intraday NSE F&O paper-trading system connected to Zerodha Kite.
+
+Current paper book:
+- Nifty weekly/nearest CE and PE
+- Bank Nifty monthly CE and PE
+
+The system:
+- reads live quotes and 5-minute candles after daily Kite login
+- researches the day
+- looks for option setups
+- paper-fills trades
+- manages stop, target, and flatten
+- saves every trade, day P&L, and analysis
+
+Live Zerodha orders stay OFF.
+Autonomy is L1 paper.
+PAPER_LOOP_CLEAN is false.
+LIVE_ORDERS_ENABLED is false.
+
+Capital used for paper sizing: Rs 1,00,000.
+
+
+2. SAFETY RULES
+---------------
+
+- Paper trading only, unless later promoted through the autonomy ladder.
+- Options are buy-only. Option writing is forbidden.
+- Futures orders are forbidden. Near-month index futures are read only for afternoon VWAP and volume.
+- Quantity is chosen by the risk engine, never by an LLM.
+- Daily Kite login is manual. 2FA is never stored.
+- Access token expires at 06:00 IST.
+- Kill switch on the dashboard flattens paper positions and blocks new entries.
+- Live executor refuses orders until paper is marked clean, live is enabled, and autonomy is L2/L3.
+- L2 still needs Approve on the dashboard or Telegram.
+
+
+3. DAILY USER PROCESS
+---------------------
+
+Phone:
+1. Open https://trader-phone.onrender.com
+2. Open the paper dashboard: https://trader-paper-c53f.onrender.com
+3. Sign in with the dashboard username and password.
+4. Tap Log in with Zerodha and complete 2FA before 09:15 IST.
+5. Leave it. The Render web service keeps scanning.
+6. Reopen anytime to see status, open trades, and P&L.
+7. Open History to see every saved day, trade, and analysis.
+
+Kite redirect URL must be:
+https://trader-paper-c53f.onrender.com/kite/callback+
+
+The PC does not need to stay on. The paper loop runs on Render.
+
+
+4. MARKET CLOCK (IST)
+---------------------
+
+09:00  Pre-open
+09:15  Market open
+09:30  First paper entry allowed
+11:30  Afternoon chart analysis starts
+14:45  Last new entry
+15:15  Flatten all option paper positions
+15:30  Cash market close
+15:45  Options close
+06:00  Kite token expiry next morning
+
+The paper loop polls about every 30 seconds.
+
+
+5. END-TO-END PROCESS
+---------------------
+
+Step 1. Server starts
+- FastAPI dashboard starts.
+- Paper session loop starts.
+- Keep-alive pings /health so the free Render service stays awake through the session.
+
+Step 2. Wait for Kite login
+- Without today's token, status is "Zerodha login needed".
+- After login, the encrypted token is stored for that day only.
+
+Step 3. Load market data
+- Quote Nifty 50 and Nifty Bank, including bid and ask on option contracts.
+- Refresh the instrument dump if needed.
+- Load 5-minute candles for the two indices.
+- Load 5-minute candles for the near-month Nifty and Bank Nifty futures.
+  These futures candles are data only. No futures order is placed.
+- Select nearby option contracts:
+  - nearest expiry
+  - ATM strike, plus one strike below and one above
+  - keep the affordable CE and PE closest to ATM
+- Nifty lot size: 65
+- Bank Nifty lot size: 30
+- One lot premium must fit the 12% cap, which is Rs 12,000 on a Rs 1,00,000 book.
+
+Step 4. Research
+- Build today's watchlist: NSE:NIFTY 50 and NSE:NIFTY BANK.
+- Classify regime from Nifty's move since the open.
+- Read news cards if available.
+- First trade of the day waits until this research is ready.
+
+Step 5. Scan setups
+- Only NFO CE/PE option contracts are scanned for paper entries.
+- Futures contracts are skipped by the scan.
+- Cash stock trades are not taken in the current paper loop.
+- Each scan can fill every free slot, up to 3 open trades.
+- Daily entries are capped at 5. Five is a cap, not a target.
+
+Step 6. Quality and risk
+- Setup must pass quality filters.
+- A new paper entry is rejected if the option quote has no valid bid and ask.
+- Risk engine checks kill switch, daily loss, trade cap, premium budget, cash, regime, and price band.
+- Price band, premium cap, and cash checks use the slipped ask fill, not the 5-minute proposal close.
+- If approved, paper broker buys 1 lot at the ask, plus 5 bps slippage.
+
+Step 7. Manage the trade
+- Stop and target are 5% and 10% of the actual entry fill.
+- Long-option exits trigger on the bid.
+- At 15:15 IST flatten remaining option positions at the bid.
+- Save the trade, P&L, thesis, and analysis to SQLite and the ledger files.
+
+Step 8. History
+- History page shows every saved day.
+- A date page shows that day's trades and analysis.
+- JSON and CSV can be downloaded.
+
+
+6. HOW CE OR PE IS CHOSEN
+-------------------------
+
+The system buys option premium. It does not sell options.
+
+Morning, before 11:30:
+- Nifty up 0.6% or more: CE allowed, PE blocked.
+- Nifty down 0.6% or more: PE allowed, CE blocked.
+- In between, or on a high-event day: both CE and PE allowed.
+- Bank Nifty uses the same CE/PE regime gate.
+
+A CE is bought only if that CE premium itself shows a long setup.
+A PE is bought only if that PE premium itself shows a long setup.
+So a PE trade happens when put premium is rising and the regime allows PE.
+
+After 11:30:
+- The afternoon plan uses Nifty and Bank Nifty index charts for structure.
+- VWAP and volume come from near-month futures candles, not from the index.
+- Bullish plan: buy CE only.
+- Bearish plan: buy PE only.
+- Range / no clear side: no new trade on that index.
+- A live premium setup is still required. The plan only chooses the allowed side.
+
+
+7. MORNING STRATEGY: MOMENTUM CHASE
+-----------------------------------
+
+From 09:30 to 11:30 the engine chases morning momentum.
+
+Setups used:
+- Opening range breakout
+  First 15 minutes define the opening range.
+  Buy if premium closes above the opening-range high with volume confirmation.
+- Momentum chase
+  Buy if premium closes higher for 4 bars, stays above VWAP, holds near the session high, and volume confirms.
+- VWAP pullback
+  Buy if premium dips to VWAP and closes back above it.
+
+Failed-breakout fades are not used in the morning.
+The morning job is to ride strength in the option premium, not fade it.
+
+
+8. AFTERNOON STRATEGY: 5 / 10 / 15 MINUTE CHARTS
+------------------------------------------------
+
+From 11:30 onward the engine analyses the session so far.
+
+Timeframes:
+- 5-minute candles from Kite
+- 10-minute candles built from the 5-minute bars
+- 15-minute candles built from the 5-minute bars
+
+Each timeframe is scored on:
+- trend
+- VWAP from near-month futures
+- moving average
+- RSI
+- swing structure, such as higher high or lower low
+- session change
+
+VWAP rules:
+- Pick the near-month Nifty and Bank Nifty futures contract from the instrument list.
+- On expiry day the near-month contract is kept. The next day the engine rolls to the following month.
+- VWAP is computed from those futures 5-minute candles and their volume.
+- The VWAP check compares the futures close with futures VWAP.
+- Index price is never compared with futures VWAP.
+- If futures data is missing, stale by more than 10 minutes, or has no volume, VWAP is marked unavailable and a warning is logged.
+- Missing VWAP skips the VWAP score. It does not invent a VWAP from the index.
+
+If the three timeframes agree:
+- bullish -> prefer CE
+- bearish -> prefer PE
+
+If they disagree:
+- prefer none
+- skip new entries on that index
+
+Nifty and Bank Nifty are scored separately.
+Nifty can be CE while Bank Nifty is PE, if their charts disagree.
+
+The plan is refreshed every 30 minutes.
+
+If an LLM key is configured:
+- the model reviews the same 5/10/15-minute candles
+- it may confirm the side or stand aside
+- it cannot override a clear three-timeframe tape
+- it never chooses quantity or places an order
+
+If the LLM is unavailable, the deterministic chart plan still runs.
+
+
+9. QUALITY FILTERS
+------------------
+
+A setup is skipped unless:
+- today's research exists
+- the contract is allowed by the watchlist / index mapping
+- reward/risk is at least 1.5 for the first trade, 1.2 later
+- confidence is at least 0.52 for the first trade, 0.50 later
+- material news does not block the side
+- first trade is not against the option chart trend
+
+With a 5% stop and 10% target, option reward/risk is 2.0, so it clears the R:R gate.
+
+
+10. RISK AND SIZE
+-----------------
+
+- 1 lot per option trade
+- max 3 option positions at once
+- max 5 entries per day
+- premium cap per trade: 12% of capital = Rs 12,000
+- combined option premium cap: 12% x 3 = 36% of capital
+- option stop: 5% of the actual entry fill
+- option target: 10% of the actual entry fill
+- daily loss halt: 3% of capital
+- weekly 4% halt is OFF for paper
+- peak drawdown halt: 8%
+- slipped ask fill must stay within 2% of the proposal entry
+- 1-lot premium and cash checks use that same slipped ask fill
+
+If one setup is risk-rejected, the scan tries the next candidate so another open opportunity is not missed.
+
+
+11. PAPER FILLS AND EXITS
+-------------------------
+
+Paper broker:
+- starts with Rs 1,00,000 cash
+- buys at best ask and sells at best bid
+- applies 5 bps slippage once, on the fill price
+- tracks open positions and realized P&L
+
+Entry:
+- needs a valid bid and ask
+- fill = ask + 5 bps
+- stop and target are then set from that fill
+
+Long-option exits:
+- trigger on the bid, not the last price
+- stop fill = bid, then 5 bps sell slippage
+- if the bid gaps through the stop, the fill uses the gapped bid, not the stop level
+- target fill = no more than the target level, then 5 bps sell slippage
+- flatten fill = bid, then 5 bps sell slippage
+
+If bid is missing on exit:
+- use last price
+- flag the trade as no_bid_ask
+
+If both bid and last price are missing:
+- keep the position open
+- raise an alert
+- do not invent a fill from the entry or proposal price
+
+Option round-trip charges on exit:
+- brokerage Rs 20 x 2
+- STT on sell premium
+- exchange, SEBI, stamp, and GST
+- no second slippage line in the cost model
+
+The journal stores the same exit price the broker used.
+Journal P&L matches broker P&L for that close.
+
+If the server restarts with an open journal trade:
+- the position is restored at the journal entry
+- entry slippage is not applied a second time
+
+Exit reasons:
+- stop
+- target
+- flatten at 15:15 IST
+- kill switch
+
+
+12. WHAT IS SAVED
+-----------------
+
+SQLite:
+- data/trader.db
+- paper_trades table
+
+Ledger files:
+- data/ledger/paper_history.json
+- data/ledger/paper_history.csv
+- data/ledger/days/YYYY-MM-DD.json
+
+Each trade record includes:
+- date, instrument, side, setup, quantity
+- entry, stop, target, exit, P&L, exit reason
+- flags such as no_bid_ask
+- thesis, invalidation, quality packet, risk decision
+
+Each day record includes:
+- day P&L, wins, losses, trade count
+- regime and research notes
+- afternoon 5/10/15-minute plan
+- every trade and its analysis
+
+If SQLite is empty and the ledger files still exist, trades are restored from the ledger.
+
+Free Render has no disk. A restart can wipe server files.
+Download JSON/CSV from History if the record must be kept off the server.
+
+
+13. DASHBOARD PAGES
+-------------------
+
+/login     dashboard sign-in
+/paper     live paper status, open positions, latest trades
+/history   all saved days and total P&L
+/history/YYYY-MM-DD
+           one day's trades and analysis
+/research  latest research report
+/risk      hard limits and paper positions
+/          home, Kite login, kill switch
+
+Phone status can also be read from the static site after dashboard login.
+
+
+14. MAIN CODE MAP
+-----------------
+
+config/default.yaml              all strategy and risk numbers
+src/trader/paper/session.py      end-to-end paper loop
+src/trader/strategy/setups.py    morning and live option setups
+src/trader/strategy/options.py   contract selection
+src/trader/strategy/futures.py   near-month futures for VWAP only
+src/trader/strategy/regime.py    CE/PE day regime
+src/trader/strategy/mtf.py       5/10/15-minute technicals
+src/trader/agents/chart.py       afternoon plan, optional LLM
+src/trader/paper/quotes.py       bid/ask parsing
+src/trader/paper/quality.py      quality gate
+src/trader/risk/engine.py        size and veto
+src/trader/execution/paper.py    paper fills, slippage, costs
+src/trader/backtest/costs.py     option charges and fill slippage
+src/trader/paper/journal.py      trade journal
+src/trader/paper/ledger.py       day history files
+src/trader/interfaces/           dashboard and phone UI
+
+
+15. CURRENT LIMITS TO REMEMBER
+------------------------------
+
+- This is paper trading, not live money.
+- Paid Kite Connect is required for quotes and history.
+- Daily Zerodha login is required.
+- Render free plan can sleep without keep-alive, and can lose files on restart.
+- LLM analysis is optional. The deterministic rules still run without it.
+- Afternoon VWAP needs live near-month futures candles with volume.
+- A paper exit with no bid and no last price stays open until a quote returns.
+- Cash backtests still add a separate equity slippage line on top of fill slippage.
+- Past paper results do not guarantee future results.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from trader.clock import get_clock, now_ist
 from trader.config import get_settings
@@ -21,7 +22,12 @@ from trader.strategy.setups import Bar, SetupEngine
 
 
 class TradingPipeline:
-    def __init__(self, path: Path | None = None, paper: PaperBroker | None = None) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        paper: PaperBroker | None = None,
+        paper_session: Any | None = None,
+    ) -> None:
         self.path = path
         init_db(path)
         self.settings = get_settings()
@@ -29,6 +35,7 @@ class TradingPipeline:
         self.setups = SetupEngine()
         self.risk = RiskEngine()
         self.paper = paper or PaperBroker(self.settings.trading.capital)
+        self.paper_session = paper_session
         self.kill = KillSwitch()
         self.reconciler = Reconciler()
         self.live = KiteExecutor()
@@ -126,10 +133,25 @@ class TradingPipeline:
         audit("proposal_rejected_by_user", {"proposal_id": proposal_id})
         return {"proposal_id": proposal_id, "status": "user_rejected"}
 
-    def flatten(self, reason: str) -> list[str]:
-        ids = self.paper.flatten_all()
-        audit("flatten", {"reason": reason, "orders": ids})
-        return ids
+    def flatten(self, reason: str, prices: dict[str, float] | None = None) -> list[str]:
+        """Emergency flatten must go through PaperSession so the journal stays in sync."""
+        if self.paper_session is None:
+            audit(
+                "flatten_blocked",
+                {
+                    "reason": reason,
+                    "detail": "paper session required; broker flatten without journal is forbidden",
+                },
+            )
+            return []
+        snap = self.paper_session.emergency_flatten(reason, prices=prices)
+        closed = [
+            str(row.get("instrument"))
+            for row in (snap.get("trades") or [])
+            if row.get("status") == "closed" and row.get("exit_reason") == reason
+        ]
+        audit("flatten", {"reason": reason, "orders": closed, "open": snap.get("open_positions")})
+        return closed
 
     def reconcile(self) -> dict:
         result = self.reconciler.compare(self.paper.positions(), self.paper.positions())
@@ -170,7 +192,13 @@ class TradingPipeline:
     def _store_proposal(self, proposal: TradeProposal, status: str) -> None:
         with get_conn(self.path) as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO proposals (proposal_id, payload, status, created_at) VALUES (?, ?, ?, ?)",
+                """
+                INSERT INTO proposals (proposal_id, payload, status, created_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(proposal_id) DO UPDATE SET
+                    payload=excluded.payload,
+                    status=excluded.status,
+                    created_at=excluded.created_at
+                """,
                 (
                     proposal.proposal_id,
                     proposal.model_dump_json(),

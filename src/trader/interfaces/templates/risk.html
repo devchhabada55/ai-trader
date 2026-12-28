@@ -5,8 +5,10 @@
   <h2>Hard limits</h2>
   <ul>
     <li>Capital ₹{{ capital }}</li>
-    <li>Cash risk {{ cash_risk }}% · max {{ max_pos }} positions · 1x notional</li>
-    <li>Options: 1 lot, premium cap {{ opt_pct }}%</li>
+    <li>Paper book: Nifty CE/PE and Bank Nifty monthly CE/PE</li>
+    <li>Before 11:30: momentum chase. After 11:30: 5/10/15-minute chart plan</li>
+    <li>Options: 1 lot, premium cap {{ opt_pct }}% · max {{ max_pos }} positions at once</li>
+    <li>Option stop {{ opt_stop }}% · target {{ opt_target }}%</li>
     <li>Daily halt {{ daily }}% · weekly {{ weekly }}% ({{ 'enabled' if weekly_enabled else 'disabled for paper' }})</li>
     <li>Paper trades today: max 5, quality setups only</li>
   </ul>
@@ -22,6 +24,9 @@
     {% endfor %}
   </table>
   <p>Realized paper P&amp;L: {{ pnl }}</p>
+  {% if risk_status == 'incomplete' %}
+    <p class="danger">Risk status incomplete. Unrealized P&amp;L is not a reliable zero{% if missing_marks %}: missing marks for {{ missing_marks | join(', ') }}{% endif %}.</p>
+  {% endif %}
 </section>
 <section class="card">
   <h2>Pending approvals</h2>

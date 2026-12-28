@@ -27,15 +27,7 @@ ROOT = _project_root()
 CONFIG_PATH = ROOT / "config" / "default.yaml"
 DEFAULT_SYMBOLS = [
     "NSE:NIFTY 50",
-    "NSE:RELIANCE",
-    "NSE:HDFCBANK",
-    "NSE:ICICIBANK",
-    "NSE:INFY",
-    "NSE:TCS",
-    "NSE:SBIN",
-    "NSE:BHARTIARTL",
-    "NSE:ITC",
-    "NSE:LT",
+    "NSE:NIFTY BANK",
 ]
 
 
@@ -70,6 +62,42 @@ def db_path() -> Path:
     path = Path(override) if override else data_dir() / "trader.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+ALLOWED_DATABASE_BACKENDS = {"sqlite", "postgres"}
+TLS_DATABASE_SSL_MODES = {"require", "verify-ca", "verify-full"}
+
+
+def database_backend() -> str:
+    value = (os.getenv("DATABASE_BACKEND") or "sqlite").strip().lower()
+    if value not in ALLOWED_DATABASE_BACKENDS:
+        raise ValueError("DATABASE_BACKEND must be sqlite or postgres")
+    return value
+
+
+def database_url() -> str:
+    url = (os.getenv("DATABASE_URL") or "").strip()
+    if not url:
+        raise RuntimeError("DATABASE_URL is required when DATABASE_BACKEND=postgres")
+    return url
+
+
+def database_ssl_mode() -> str:
+    mode = (os.getenv("DATABASE_SSL_MODE") or "require").strip().lower()
+    if mode not in TLS_DATABASE_SSL_MODES:
+        raise RuntimeError(
+            "DATABASE_SSL_MODE must enforce TLS (require, verify-ca, or verify-full)"
+        )
+    return mode
+
+
+def database_schema() -> str | None:
+    value = (os.getenv("DATABASE_SCHEMA") or "").strip()
+    if not value:
+        return None
+    if not value.replace("_", "").isalnum() or value[0].isdigit():
+        raise RuntimeError("DATABASE_SCHEMA must be a simple SQL identifier")
+    return value
 
 
 def raw_dir() -> Path:
@@ -108,6 +136,7 @@ class SessionConfig(BaseModel):
     preopen: str = "09:00"
     market_open: str = "09:15"
     first_entry: str = "09:30"
+    afternoon_analysis: str = "11:30"
     last_entry: str = "14:45"
     flatten_cash: str = "15:10"
     flatten_options: str = "15:15"
@@ -123,14 +152,15 @@ class RiskConfig(BaseModel):
     cash_notional_leverage: float = 1.0
     option_max_lots: int = 1
     option_max_premium_pct: float = 12.0
-    option_max_positions: int = 1
+    option_max_positions: int = 3
     combined_open_risk_pct: float = 1.5
-    daily_loss_pct: float = 1.5
+    daily_loss_pct: float = 3.0
     weekly_loss_pct: float = 4.0
     weekly_halt_enabled: bool = False
     peak_drawdown_pct: float = 8.0
     max_order_volume_pct: float = 1.0
     nifty_lot_size: int = 65
+    banknifty_lot_size: int = 30
     mixed_regime_size_factor: float = 0.5
     high_event_size_factor: float = 0.5
 
@@ -169,6 +199,7 @@ class SetupConfig(BaseModel):
     opening_range_breakout: bool = True
     vwap_pullback: bool = True
     failed_breakout: bool = True
+    momentum_chase: bool = True
     residual_momentum: bool = True
     residual_reversion: bool = True
     opening_range_minutes: int = 15
@@ -194,12 +225,20 @@ class PaperConfig(BaseModel):
     enabled: bool = True
     start_date: str = "2026-12-21"
     max_trades_per_day: int = 5
-    max_open_positions: int = 1
+    max_open_positions: int = 3
+    option_stop_pct: float = 5.0
+    option_target_pct: float = 10.0
     first_trade_min_rr: float = 1.5
     later_trade_min_rr: float = 1.2
     first_trade_min_confidence: float = 0.52
     later_trade_min_confidence: float = 0.50
     poll_seconds: int = 30
+    nifty_expiry_rule: str = "nearest"
+    banknifty_expiry_rule: str = "monthly"
+    option_max_spread_pct: float = 1.5
+    quote_max_age_seconds: int = 120
+    regime_refresh_minutes: int = 15
+    stop_loss_cooldown_minutes: int = 15
 
 
 class AppSettings(BaseSettings):
