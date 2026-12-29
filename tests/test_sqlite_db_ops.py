@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from trader.agents.pipeline import ResearchPipeline
 from trader.data.candles import CandleLoader
-from trader.data.instruments import InstrumentStore
+from trader.data.instruments import InstrumentStore, validate_instrument_rows
 from trader.data.news import NewsIngestor
 from trader.db import audit, get_conn, kv_get, kv_set
 from trader.paper.account import closed_trade_pnl, reconstruct_account
@@ -48,6 +48,87 @@ def test_sqlite_instrument_insert_update_read_and_composite_key(tmp_db: Path) ->
     other = store.get("NSE", "NIFTY26D2925750CE")
     assert updated is not None and updated["lot_size"] == 75
     assert other is not None and other["exchange"] == "NSE"
+
+
+def test_kite_index_rows_with_zero_lot_size_are_kept(tmp_db: Path) -> None:
+    rows = [
+        {
+            "instrument_token": 256265,
+            "exchange": "NSE",
+            "tradingsymbol": "NIFTY 50",
+            "name": "NIFTY 50",
+            "instrument_type": "EQ",
+            "segment": "INDICES",
+            "lot_size": 0,
+            "tick_size": 0,
+            "expiry": "",
+            "strike": 0,
+        },
+        {
+            "instrument_token": 260105,
+            "exchange": "NSE",
+            "tradingsymbol": "NIFTY BANK",
+            "name": "NIFTY BANK",
+            "instrument_type": "EQ",
+            "segment": "INDICES",
+            "lot_size": 0,
+            "tick_size": 0,
+            "expiry": "",
+            "strike": 0,
+        },
+        _instrument(),
+    ]
+    valid, errors = validate_instrument_rows(rows, today=datetime(2026, 12, 29, tzinfo=IST).date())
+    assert errors == []
+    assert {row["tradingsymbol"] for row in valid} >= {"NIFTY 50", "NIFTY BANK"}
+
+    store = InstrumentStore(tmp_db)
+    store.replace_all(rows, validate_expiry_against=datetime(2026, 12, 29, tzinfo=IST).date())
+    assert store.token_for("NSE:NIFTY 50") == 256265
+    assert store.token_for("NSE:NIFTY BANK") == 260105
+    assert store.is_stale(datetime(2026, 12, 29, tzinfo=IST).date()) is False
+
+
+def test_missing_index_tokens_force_instrument_refresh(tmp_db: Path) -> None:
+    store = InstrumentStore(tmp_db)
+    day = datetime(2026, 12, 29, tzinfo=IST).date()
+    store.replace_all([_instrument()], validate_expiry_against=day)
+    assert store.token_for("NSE:NIFTY 50") is None
+    assert store.is_stale(day) is True
+
+    fetched = {"count": 0}
+
+    def fetch():
+        fetched["count"] += 1
+        return [
+            {
+                "instrument_token": 256265,
+                "exchange": "NSE",
+                "tradingsymbol": "NIFTY 50",
+                "name": "NIFTY 50",
+                "instrument_type": "EQ",
+                "segment": "INDICES",
+                "lot_size": 0,
+                "tick_size": 0,
+            },
+            {
+                "instrument_token": 260105,
+                "exchange": "NSE",
+                "tradingsymbol": "NIFTY BANK",
+                "name": "NIFTY BANK",
+                "instrument_type": "EQ",
+                "segment": "INDICES",
+                "lot_size": 0,
+                "tick_size": 0,
+            },
+            _instrument(),
+        ]
+
+    result = store.refresh_if_needed(fetch, today=day, now=datetime(2026, 12, 29, 12, 46, tzinfo=IST))
+    assert fetched["count"] == 1
+    assert result["ok"] is True
+    assert store.token_for("NSE:NIFTY 50") == 256265
+    assert store.token_for("NSE:NIFTY BANK") == 260105
 
 
 def test_sqlite_candles_insert_order_and_duplicate_timestamp(tmp_db: Path) -> None:

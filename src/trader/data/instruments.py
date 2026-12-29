@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from trader.clock import now_ist
+from trader.config import DEFAULT_SYMBOLS
 from trader.db import audit, get_conn, init_db, kv_get, kv_set
 
 log = logging.getLogger(__name__)
@@ -58,9 +59,14 @@ def validate_instrument_rows(
             continue
 
         inst_type = str(row.get("instrument_type") or "").strip()
+        segment = str(row.get("segment") or "").strip().upper()
         is_derivative = exchange == "NFO" or inst_type in {"CE", "PE", "FUT"}
+        # Kite index rows are not tradable, so lot_size and tick_size arrive as 0.
+        is_index = segment in {"INDICES", "NSE-INDICES"}
         raw_lot = row.get("lot_size")
-        if raw_lot in (None, "") and not is_derivative:
+        if is_index and raw_lot in (None, "", 0, "0", 0.0):
+            lot_size = 1
+        elif raw_lot in (None, "") and not is_derivative:
             lot_size = 1
         else:
             lot_size = _parse_positive_int(raw_lot)
@@ -188,6 +194,8 @@ class InstrumentStore:
     def is_stale(self, today: date | None = None) -> bool:
         target = today or now_ist().date()
         if self.count() <= 0:
+            return True
+        if any(self.token_for(symbol) is None for symbol in DEFAULT_SYMBOLS):
             return True
         ref_date = self.refresh_date()
         if not ref_date:
