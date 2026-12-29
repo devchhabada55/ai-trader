@@ -9,6 +9,8 @@ from datetime import date, datetime, time as dt_time, timedelta
 from typing import Any
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from trader.agents.chart import ChartAnalyst, side_allowed
 from trader.agents.pipeline import ResearchPipeline
 from trader.backtest.costs import apply_slippage
@@ -514,7 +516,15 @@ class PaperSession:
                 continue
             effective_regime = effective_option_regime(regime, afternoon_plan, instrument)
             first_trade = self.journal.count_entries(today) == 0
-            for proposal in self.setups.evaluate(instrument, bars, effective_regime, now=now, book="index_option"):
+            try:
+                proposals = self.setups.evaluate(
+                    instrument, bars, effective_regime, now=now, book="index_option"
+                )
+            except ValidationError as exc:
+                log.warning("paper_proposal_invalid instrument=%s error=%s", instrument, exc)
+                audit("paper_skip", {"instrument": instrument, "reasons": [str(exc)]})
+                continue
+            for proposal in proposals:
                 key = self._signal_key(instrument, proposal.setup)
                 observed_signals.add(key)
                 ok, reasons, packet = evaluate_quality(proposal, report, bars, first_trade)

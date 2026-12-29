@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import urlparse
 
 from trader.clock import now_ist
 from trader.config import database_backend, database_schema, database_ssl_mode, database_url
@@ -468,6 +471,35 @@ class PostgresConnection:
         return False
 
 
+def _direct_supabase_ipv6_only(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not (host.startswith("db.") and host.endswith(".supabase.co")):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 5432, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    families = {item[0] for item in infos}
+    return socket.AF_INET6 in families and socket.AF_INET not in families
+
+
+def _postgres_failure_message(url: str, exc: Exception | None = None) -> str:
+    if _direct_supabase_ipv6_only(url):
+        return (
+            "PostgreSQL connection failed: Render cannot reach the direct Supabase IPv6 host; "
+            "set DATABASE_URL to the Session pooler URI"
+        )
+    text = str(exc or "").lower()
+    if "password authentication failed" in text or "authentication failed" in text:
+        return "PostgreSQL connection failed: authentication failed"
+    if "timeout" in text or "timed out" in text:
+        return "PostgreSQL connection failed: timed out"
+    if "network is unreachable" in text or "enetunreach" in text:
+        return "PostgreSQL connection failed: network unreachable"
+    return "PostgreSQL connection failed"
+
+
 def _psycopg_connect(url: str, sslmode: str) -> Any:
     try:
         import psycopg
@@ -493,13 +525,15 @@ def _connect_sqlite(path: Path | None = None) -> sqlite3.Connection:
 def _connect_postgres() -> PostgresConnection:
     url = database_url()
     sslmode = database_ssl_mode()
+    if os.getenv("RENDER") and _direct_supabase_ipv6_only(url):
+        raise RuntimeError(_postgres_failure_message(url))
     if not _pg_slots.acquire(timeout=PG_SLOT_WAIT_SECONDS):
         raise RuntimeError("PostgreSQL connection limit reached")
     try:
         raw = _psycopg_connect(url, sslmode)
-    except Exception:
+    except Exception as exc:
         _pg_slots.release()
-        raise RuntimeError("PostgreSQL connection failed") from None
+        raise RuntimeError(_postgres_failure_message(url, exc)) from None
     conn = PostgresConnection(raw, release=_pg_slots.release)
     schema = database_schema()
     try:

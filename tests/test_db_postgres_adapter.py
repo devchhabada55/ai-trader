@@ -133,6 +133,17 @@ def test_postgres_connect_enforces_tls_and_dict_rows(
         assert fake.closed is True
 
 
+def test_render_rejects_direct_supabase_ipv6_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("DATABASE_BACKEND", "postgres")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:secret@db.example.supabase.co:5432/postgres")
+    monkeypatch.setenv("DATABASE_SSL_MODE", "require")
+    monkeypatch.setattr("trader.db._direct_supabase_ipv6_only", lambda url: True)
+
+    with pytest.raises(RuntimeError, match="Session pooler URI"):
+        connect()
+
+
 def test_postgres_connection_failure_does_not_fall_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

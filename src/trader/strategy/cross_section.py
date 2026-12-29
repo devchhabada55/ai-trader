@@ -47,7 +47,9 @@ class CrossSectionEngine:
 
         rows: list[tuple[str, list[Bar], float]] = []
         for instrument, bars in bars_by_symbol.items():
-            if instrument == NIFTY or instrument.endswith("NIFTY 50"):
+            if instrument == NIFTY or instrument.endswith("NIFTY 50") or instrument.endswith("NIFTY BANK"):
+                continue
+            if not str(instrument).startswith("NSE:"):
                 continue
             if len(bars) < self.settings.setups.residual_min_bars:
                 continue

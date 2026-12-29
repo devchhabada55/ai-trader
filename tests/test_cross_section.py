@@ -67,6 +67,17 @@ def test_residual_reversion_fades_stretch_on_mixed_day():
     assert fades[0].side == "SELL"
 
 
+def test_residual_scan_ignores_nfo_option_bars():
+    engine = CrossSectionEngine()
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    bars = _universe()
+    bars["NFO:NIFTY26D2225750CE"] = _series(1100, 4.0, 10000, last_volume=18000)
+    proposals = engine.evaluate(bars, classify_regime("2026-12-21", 0.8), now=now)
+    assert proposals
+    assert all(item.instrument.startswith("NSE:") for item in proposals)
+    assert all(item.book == "cash_mis" for item in proposals)
+
+
 def test_paper_session_can_take_residual_momentum(tmp_db):
     journal = PaperJournal(tmp_db)
     session = PaperSession(paper=PaperBroker(100_000), journal=journal)

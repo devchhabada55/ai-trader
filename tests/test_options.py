@@ -258,6 +258,30 @@ def test_option_setup_uses_five_percent_stop_and_ten_percent_target():
     assert proposal.target == round(103.5 * 1.10, 2)
 
 
+def test_nfo_setup_defaults_to_index_option_book():
+    now = datetime(2026, 12, 21, 9, 40, tzinfo=IST)
+    start = datetime(2026, 12, 21, 9, 15, tzinfo=IST)
+    bars = []
+    for i in range(3):
+        bars.append(Bar(start + timedelta(minutes=5 * i), 100, 102, 99.5, 101, 10000))
+    bars.append(Bar(start + timedelta(minutes=15), 101, 101.4, 100.8, 101.1, 9000))
+    bars.append(Bar(start + timedelta(minutes=20), 101.2, 104, 101.0, 103.5, 25000))
+    proposals = SetupEngine().evaluate(
+        "NFO:NIFTY26D2225750CE",
+        bars,
+        classify_regime("2026-12-21", 0.8),
+        now=now,
+    )
+    assert proposals
+    assert all(item.book == "index_option" for item in proposals)
+    assert SetupEngine().evaluate(
+        "NFO:NIFTY26DECFUT",
+        bars,
+        classify_regime("2026-12-21", 0.8),
+        now=now,
+    ) == []
+
+
 def test_morning_momentum_chase_setup():
     now = datetime(2026, 12, 21, 10, 5, tzinfo=IST)
     start = datetime(2026, 12, 21, 9, 30, tzinfo=IST)

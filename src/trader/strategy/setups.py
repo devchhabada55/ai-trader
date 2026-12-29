@@ -76,6 +76,11 @@ class SetupEngine:
         book: str = "cash_mis",
     ) -> list[TradeProposal]:
         ts = now_ist(now)
+        if str(instrument).startswith("NFO:"):
+            symbol = str(instrument).split(":", 1)[-1]
+            if "FUT" in symbol or not (symbol.endswith("CE") or symbol.endswith("PE")):
+                return []
+            book = "index_option"
         bars = [bar for bar in bars if is_bar_complete(bar.ts, ts, 5)]
         if not self.clock.can_enter(ts) or len(bars) < 4:
             return []
