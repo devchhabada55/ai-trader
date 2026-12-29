@@ -242,6 +242,7 @@ class PaperSession:
                     return self.snapshot()
                 self.status = "waiting_for_kite_login"
                 return self.snapshot()
+            self.status = "loading_market_data"
             try:
                 loaded_bars, loaded_prices = self._load_market(now=ts)
                 bars_by_symbol = loaded_bars

@@ -25,6 +25,11 @@ STATUS_COPY = {
         "Paper trading is ready, but live quotes and 5-minute candles need today's Kite login.",
         "Tap Log in with Zerodha and complete 2FA.",
     ),
+    "loading_market_data": (
+        "Loading live data",
+        "Zerodha is connected. The engine is downloading today's instruments, quotes, and 5-minute candles.",
+        "Wait a minute, then refresh this page.",
+    ),
     "waiting_for_market_data": (
         "Waiting for live data",
         "The server could not read quotes or candles from Kite yet.",

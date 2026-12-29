@@ -120,40 +120,43 @@ class InstrumentStore:
         if errors:
             log.warning("Filtered %s invalid/expired instrument rows during load", len(errors))
         stamp = ts.isoformat()
+        payload = [
+            (
+                row["instrument_token"],
+                row["exchange"],
+                row["tradingsymbol"],
+                row.get("name"),
+                row.get("instrument_type"),
+                row.get("segment"),
+                row["lot_size"],
+                row["tick_size"],
+                row["expiry"],
+                row.get("strike"),
+                stamp,
+            )
+            for row in valid
+        ]
         with get_conn(self.path) as conn:
             conn.execute("DELETE FROM instruments")
-            for row in valid:
-                conn.execute(
-                    """
-                    INSERT INTO instruments (
-                        instrument_token, exchange, tradingsymbol, name, instrument_type,
-                        segment, lot_size, tick_size, expiry, strike, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(exchange, tradingsymbol) DO UPDATE SET
-                        instrument_token=excluded.instrument_token,
-                        name=excluded.name,
-                        instrument_type=excluded.instrument_type,
-                        segment=excluded.segment,
-                        lot_size=excluded.lot_size,
-                        tick_size=excluded.tick_size,
-                        expiry=excluded.expiry,
-                        strike=excluded.strike,
-                        updated_at=excluded.updated_at
-                    """,
-                    (
-                        row["instrument_token"],
-                        row["exchange"],
-                        row["tradingsymbol"],
-                        row.get("name"),
-                        row.get("instrument_type"),
-                        row.get("segment"),
-                        row["lot_size"],
-                        row["tick_size"],
-                        row["expiry"],
-                        row.get("strike"),
-                        stamp,
-                    ),
-                )
+            conn.executemany(
+                """
+                INSERT INTO instruments (
+                    instrument_token, exchange, tradingsymbol, name, instrument_type,
+                    segment, lot_size, tick_size, expiry, strike, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(exchange, tradingsymbol) DO UPDATE SET
+                    instrument_token=excluded.instrument_token,
+                    name=excluded.name,
+                    instrument_type=excluded.instrument_type,
+                    segment=excluded.segment,
+                    lot_size=excluded.lot_size,
+                    tick_size=excluded.tick_size,
+                    expiry=excluded.expiry,
+                    strike=excluded.strike,
+                    updated_at=excluded.updated_at
+                """,
+                payload,
+            )
         session_day = (validate_expiry_against or ts.date()).isoformat()
         kv_set(
             "instruments_refresh",

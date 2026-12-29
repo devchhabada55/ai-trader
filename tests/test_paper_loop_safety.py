@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -76,6 +78,23 @@ def test_create_app_starts_at_most_one_loop(tmp_db: Path, monkeypatch: pytest.Mo
         paper.stop()
         if paper._thread is not None:
             paper._thread.join(timeout=1)
+
+
+def test_live_step_shows_loading_once_kite_session_exists(tmp_db: Path) -> None:
+    store = SessionStore(tmp_db)
+    now = datetime(2026, 12, 29, 12, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
+    store.save("token", "UPP237", login_at=now)
+    gateway = KiteGateway(kite=FakeKite(), store=store)
+    session = PaperSession(kite=gateway, paper=PaperBroker(100_000), journal=PaperJournal(tmp_db))
+
+    def boom(*_args, **_kwargs):
+        assert session.status == "loading_market_data"
+        raise RuntimeError("quotes unavailable")
+
+    session._load_market = boom  # type: ignore[method-assign]
+    snap = session.step(now=now)
+    assert snap["status"] == "waiting_for_market_data"
+    assert "quotes unavailable" in (snap.get("last_error") or "")
 
 
 def test_paper_session_uses_paper_broker_not_live_executor(tmp_db: Path) -> None:

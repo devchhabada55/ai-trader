@@ -440,6 +440,11 @@ class PostgresConnection:
             cursor.execute(adapted, params)
         return PostgresCursor(cursor)
 
+    def executemany(self, sql: str, params_seq: Any) -> PostgresCursor:
+        cursor = self._raw.cursor()
+        cursor.executemany(adapt_sql(sql), params_seq)
+        return PostgresCursor(cursor)
+
     def commit(self) -> None:
         self._raw.commit()
 
