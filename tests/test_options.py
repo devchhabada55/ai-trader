@@ -282,6 +282,39 @@ def test_nfo_setup_defaults_to_index_option_book():
     ) == []
 
 
+def test_underlying_opening_range_maps_index_direction_to_ce_or_pe():
+    now = datetime(2026, 12, 21, 9, 40, tzinfo=IST)
+    start = datetime(2026, 12, 21, 9, 15, tzinfo=IST)
+    up = []
+    down = []
+    for i in range(3):
+        up.append(Bar(start + timedelta(minutes=5 * i), 100, 102, 99.5, 101, 10000))
+        down.append(Bar(start + timedelta(minutes=5 * i), 100, 100.5, 98, 99, 10000))
+    up.append(Bar(start + timedelta(minutes=15), 101, 101.4, 100.8, 101.1, 9000))
+    up.append(Bar(start + timedelta(minutes=20), 101.2, 104, 101.0, 103.5, 25000))
+    down.append(Bar(start + timedelta(minutes=15), 99, 99.2, 98.6, 98.9, 9000))
+    down.append(Bar(start + timedelta(minutes=20), 98.8, 99.0, 96.0, 96.5, 25000))
+    engine = SetupEngine()
+    bull = engine.evaluate_underlying(
+        "NSE:NIFTY 50",
+        up,
+        classify_regime("2026-12-21", 0.8),
+        now=now,
+    )
+    bear = engine.evaluate_underlying(
+        "NSE:NIFTY BANK",
+        down,
+        classify_regime("2026-12-21", -0.8),
+        now=now,
+    )
+    assert any(item.setup == "opening_range_breakout" and item.direction == "CE" for item in bull)
+    assert any(item.setup == "opening_range_breakout" and item.direction == "PE" for item in bear)
+    proposal = engine.option_proposal("NFO:NIFTY26D2225750CE", 103.5, bull[0], "NSE:NIFTY 50", now)
+    assert proposal.book == "index_option"
+    assert proposal.entry_price == 103.5
+    assert proposal.evidence[0] == "bars:NSE:NIFTY 50"
+
+
 def test_morning_momentum_chase_setup():
     now = datetime(2026, 12, 21, 10, 5, tzinfo=IST)
     start = datetime(2026, 12, 21, 9, 30, tzinfo=IST)
@@ -302,7 +335,7 @@ def test_morning_momentum_chase_setup():
 def test_option_quality_allows_banknifty_put_when_index_watched():
     now = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
     start = datetime(2026, 12, 21, 9, 30, tzinfo=IST)
-    bars = [Bar(start + timedelta(minutes=5 * i), 100, 102, 99.5, 101 + i, 10000) for i in range(5)]
+    bars = [Bar(start + timedelta(minutes=5 * i), 110 - i, 111 - i, 108 - i, 109 - i, 10000) for i in range(5)]
     proposal = TradeProposal(
         instrument="NFO:BANKNIFTY26DEC52000PE",
         book="index_option",

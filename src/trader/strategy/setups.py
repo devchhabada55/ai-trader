@@ -50,6 +50,15 @@ class Bar:
     volume: float
 
 
+@dataclass
+class UnderlyingSignal:
+    setup: str
+    direction: str
+    thesis: str
+    invalidation: str
+    confidence: float
+
+
 def vwap(bars: Iterable[Bar]) -> float | None:
     num = 0.0
     den = 0.0
@@ -103,6 +112,63 @@ class SetupEngine:
             if p:
                 proposals.append(p)
         return proposals
+
+    def evaluate_underlying(
+        self,
+        spot: str,
+        bars: list[Bar],
+        regime: RegimeTag,
+        now: datetime | None = None,
+        vwap_bars: list[Bar] | None = None,
+    ) -> list[UnderlyingSignal]:
+        """Read Nifty or Bank Nifty candles and return CE/PE directions."""
+        ts = now_ist(now)
+        bars = [bar for bar in bars if is_bar_complete(bar.ts, ts, 5)]
+        if not self.clock.can_enter(ts) or len(bars) < 4:
+            return []
+        volume_bars = vwap_bars if vwap_bars and sum(bar.volume for bar in bars) <= 0 else bars
+        level = vwap(vwap_bars) if vwap_bars else vwap(bars)
+        signals: list[UnderlyingSignal] = []
+        if self.settings.setups.opening_range_breakout:
+            signal = self._underlying_opening_range(spot, bars, regime, ts, volume_bars)
+            if signal:
+                signals.append(signal)
+        if self.settings.setups.momentum_chase:
+            signal = self._underlying_momentum(bars, regime, volume_bars, level)
+            if signal:
+                signals.append(signal)
+        if self.settings.setups.vwap_pullback:
+            signal = self._underlying_vwap_pullback(bars, regime, level)
+            if signal:
+                signals.append(signal)
+        if self.clock.is_afternoon(ts) and self.settings.setups.failed_breakout and regime.regime == "mixed":
+            signal = self._underlying_failed_breakout(bars, regime)
+            if signal:
+                signals.append(signal)
+        return signals
+
+    def option_proposal(
+        self,
+        instrument: str,
+        entry: float,
+        signal: UnderlyingSignal,
+        spot: str,
+        now: datetime,
+    ) -> TradeProposal:
+        proposal = self._proposal(
+            instrument,
+            "index_option",
+            "BUY",
+            entry,
+            entry,
+            entry,
+            signal.setup,
+            signal.thesis,
+            signal.invalidation,
+            now,
+            signal.confidence,
+        )
+        return proposal.model_copy(update={"evidence": [f"bars:{spot}", f"setup:{signal.setup}"]})
 
     def _proposal(
         self,
@@ -294,5 +360,147 @@ class SetupEngine:
                 f"Failed breakdown below {low}: wick through, close back inside.",
                 f"Close below {stop}.",
                 now, 0.5,
+            )
+        return None
+
+    def _volume_confirmed(self, bars: list[Bar]) -> bool:
+        if len(bars) < 2:
+            return False
+        avg_vol = sum(bar.volume for bar in bars[:-1]) / max(len(bars) - 1, 1)
+        if avg_vol <= 0:
+            return True
+        return bars[-1].volume >= avg_vol * self.settings.setups.volume_confirm_mult
+
+    def _underlying_opening_range(
+        self,
+        spot: str,
+        bars: list[Bar],
+        regime: RegimeTag,
+        now: datetime,
+        volume_bars: list[Bar],
+    ) -> UnderlyingSignal | None:
+        or_bars = self._opening_range_bars(spot, bars, now)
+        if or_bars is None:
+            return None
+        or_high = max(bar.high for bar in or_bars)
+        or_low = min(bar.low for bar in or_bars)
+        last = bars[-1]
+        if bar_start(last.ts).time() < time(9, 30):
+            return None
+        if not self._volume_confirmed(volume_bars):
+            return None
+        if last.close > or_high and regime.allow_ce:
+            return UnderlyingSignal(
+                "opening_range_breakout",
+                "CE",
+                f"{spot} close {last.close} broke opening range high {or_high} with volume confirmation.",
+                f"{spot} falls back below opening range high {or_high}.",
+                0.55,
+            )
+        if last.close < or_low and regime.allow_pe:
+            return UnderlyingSignal(
+                "opening_range_breakout",
+                "PE",
+                f"{spot} close {last.close} broke opening range low {or_low} with volume confirmation.",
+                f"{spot} reclaims opening range low {or_low}.",
+                0.55,
+            )
+        return None
+
+    def _underlying_momentum(
+        self,
+        bars: list[Bar],
+        regime: RegimeTag,
+        volume_bars: list[Bar],
+        level: float | None,
+    ) -> UnderlyingSignal | None:
+        if len(bars) < 5 or not self._volume_confirmed(volume_bars):
+            return None
+        last = bars[-1]
+        prev = bars[-4:-1]
+        rising = prev[0].close < prev[1].close < prev[2].close < last.close
+        falling = prev[0].close > prev[1].close > prev[2].close > last.close
+        if rising and regime.allow_ce:
+            if level is not None and last.close <= level:
+                return None
+            if last.close < max(bar.high for bar in bars[:-1]) * 0.998:
+                return None
+            vwap_note = f" above VWAP {level:.2f}" if level is not None else ""
+            return UnderlyingSignal(
+                "momentum_chase",
+                "CE",
+                f"Index closed higher for 4 bars{vwap_note} with volume.",
+                "Index loses the morning momentum low or VWAP.",
+                0.56,
+            )
+        if falling and regime.allow_pe:
+            if level is not None and last.close >= level:
+                return None
+            if last.close > min(bar.low for bar in bars[:-1]) * 1.002:
+                return None
+            vwap_note = f" below VWAP {level:.2f}" if level is not None else ""
+            return UnderlyingSignal(
+                "momentum_chase",
+                "PE",
+                f"Index closed lower for 4 bars{vwap_note} with volume.",
+                "Index reclaims the morning momentum high or VWAP.",
+                0.56,
+            )
+        return None
+
+    def _underlying_vwap_pullback(
+        self,
+        bars: list[Bar],
+        regime: RegimeTag,
+        level: float | None,
+    ) -> UnderlyingSignal | None:
+        if level is None or len(bars) < 2:
+            return None
+        last = bars[-1]
+        prev = bars[-2]
+        if last.close > level and prev.low <= level <= last.close and regime.allow_ce:
+            return UnderlyingSignal(
+                "vwap_pullback",
+                "CE",
+                f"Index pullback held VWAP {level:.2f} and closed back above it.",
+                f"Index close back below VWAP {level:.2f}.",
+                0.52,
+            )
+        if last.close < level and prev.high >= level >= last.close and regime.allow_pe:
+            return UnderlyingSignal(
+                "vwap_pullback",
+                "PE",
+                f"Index pullback rejected VWAP {level:.2f} and closed back below it.",
+                f"Index close back above VWAP {level:.2f}.",
+                0.52,
+            )
+        return None
+
+    def _underlying_failed_breakout(
+        self,
+        bars: list[Bar],
+        regime: RegimeTag,
+    ) -> UnderlyingSignal | None:
+        if len(bars) < 6:
+            return None
+        window = bars[-6:]
+        high = max(bar.high for bar in window[:-1])
+        low = min(bar.low for bar in window[:-1])
+        last = window[-1]
+        if last.high > high and last.close < high and regime.allow_pe:
+            return UnderlyingSignal(
+                "failed_breakout",
+                "PE",
+                f"Failed index breakout above {high}: wick through, close back inside.",
+                f"Index close above {last.high}.",
+                0.5,
+            )
+        if last.low < low and last.close > low and regime.allow_ce:
+            return UnderlyingSignal(
+                "failed_breakout",
+                "CE",
+                f"Failed index breakdown below {low}: wick through, close back inside.",
+                f"Index close below {last.low}.",
+                0.5,
             )
         return None

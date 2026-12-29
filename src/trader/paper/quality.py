@@ -89,10 +89,14 @@ def evaluate_quality(
         view = TechnicalAnalyst().view(proposal.instrument, bars)
         packet["technical"] = view.model_dump()
         if first_trade:
-            if proposal.side == "BUY" and view.trend == "down":
-                reasons.append("first trade rejected: technical trend is down")
-            if proposal.side == "SELL" and view.trend == "up":
-                reasons.append("first trade rejected: technical trend is up")
+            if proposal.book == "index_option" and proposal.instrument.endswith("PE"):
+                if proposal.side == "BUY" and view.trend == "up":
+                    reasons.append("first trade rejected: underlying trend is up")
+            else:
+                if proposal.side == "BUY" and view.trend == "down":
+                    reasons.append("first trade rejected: technical trend is down")
+                if proposal.side == "SELL" and view.trend == "up":
+                    reasons.append("first trade rejected: technical trend is up")
 
     objections = DevilsAdvocate().objections(proposal.thesis, proposal.evidence)
     packet["objections"] = objections

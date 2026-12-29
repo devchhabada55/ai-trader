@@ -230,32 +230,19 @@ def effective_option_regime(
     afternoon_plan: dict[str, Any] | None,
     instrument: str,
 ) -> RegimeTag:
-    """Apply active afternoon MTF preference so stale morning CE/PE vetoes cannot block valid afternoon signals."""
+    """Keep both option sides open after 11:30 so the index chart and strategy choose CE or PE."""
     if not afternoon_plan:
         return regime
     key = "banknifty" if "BANKNIFTY" in instrument.upper() else "nifty"
     view = afternoon_plan.get(key) or {}
     prefer = str(view.get("prefer") or "none")
-    if prefer == "CE":
-        return regime.model_copy(
-            update={
-                "allow_ce": True,
-                "allow_pe": False,
-                "notes": f"{regime.notes} Afternoon MTF plan allows CE for {key}.",
-            }
-        )
-    if prefer == "PE":
-        return regime.model_copy(
-            update={
-                "allow_ce": False,
-                "allow_pe": True,
-                "notes": f"{regime.notes} Afternoon MTF plan allows PE for {key}.",
-            }
-        )
     return regime.model_copy(
         update={
-            "allow_ce": False,
-            "allow_pe": False,
-            "notes": f"{regime.notes} Afternoon MTF plan has no directional preference for {key}.",
+            "allow_ce": True,
+            "allow_pe": True,
+            "notes": (
+                f"{regime.notes} Afternoon chart bias for {key} is {prefer}. "
+                "Both CE and PE stay open; the index setup chooses the side."
+            ),
         }
     )

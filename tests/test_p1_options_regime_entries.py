@@ -603,7 +603,7 @@ def test_afternoon_plan_not_vetoed_by_stale_morning_ce_only_regime(tmp_db):
     }
     eff = effective_option_regime(morning_bull, afternoon_plan, "NFO:NIFTY26D2225750PE")
     assert eff.allow_pe is True
-    assert eff.allow_ce is False
+    assert eff.allow_ce is True
     # Regime confidence remains distinct from afternoon chart/trade confidence
     assert eff.regime_confidence == morning_bull.regime_confidence
 
@@ -615,11 +615,24 @@ def test_afternoon_plan_not_vetoed_by_stale_morning_ce_only_regime(tmp_db):
     store.replace_all(_index_rows() + [pe_row])
     kv_set("paper_mtf_2026-12-21", afternoon_plan, tmp_db)
     afternoon_now = datetime(2026, 12, 21, 13, 45, tzinfo=IST)
+    index_bars = [
+        Bar(datetime(2026, 12, 21, 9, 15, tzinfo=IST), 100, 100.5, 98, 99, 10000),
+        Bar(datetime(2026, 12, 21, 9, 20, tzinfo=IST), 99, 99.4, 98.2, 98.6, 10000),
+        Bar(datetime(2026, 12, 21, 9, 25, tzinfo=IST), 98.6, 99.0, 98.0, 98.4, 10000),
+        Bar(datetime(2026, 12, 21, 9, 30, tzinfo=IST), 98.4, 98.8, 97.8, 98.1, 9000),
+        Bar(datetime(2026, 12, 21, 13, 40, tzinfo=IST), 98.0, 98.2, 96.0, 96.4, 25000),
+    ]
     session._maybe_enter(
         "2026-12-21",
         report,
-        {"NFO:NIFTY26D2225750PE": _orb_bars(base=100.0)},
-        {"NFO:NIFTY26D2225750PE": _book(106.0, bid=105.6, ask=106.4, ts=afternoon_now)},
+        {
+            "NFO:NIFTY26D2225750PE": _orb_bars(base=100.0),
+            "NSE:NIFTY 50": index_bars,
+        },
+        {
+            "NFO:NIFTY26D2225750PE": _book(106.0, bid=105.6, ask=106.4, ts=afternoon_now),
+            "NSE:NIFTY 50": 25728.55,
+        },
         afternoon_now,
     )
     assert len(paper.positions()) == 1

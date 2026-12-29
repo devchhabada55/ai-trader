@@ -115,14 +115,7 @@ def _merge_view(base: dict[str, Any], llm_view: dict[str, Any]) -> dict[str, Any
 
 
 def side_allowed(plan: dict[str, Any] | None, instrument: str) -> bool:
-    if not plan:
-        return True
-    view = plan.get("banknifty") if "BANKNIFTY" in instrument else plan.get("nifty")
-    prefer = str((view or {}).get("prefer") or "none")
-    if prefer == "none":
+    """Afternoon chart bias is research context. Both CE and PE stay eligible."""
+    if not instrument:
         return False
-    if instrument.endswith("CE"):
-        return prefer == "CE"
-    if instrument.endswith("PE"):
-        return prefer == "PE"
-    return False
+    return True

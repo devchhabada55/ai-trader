@@ -37,6 +37,16 @@ def _orb_bars():
     return bars
 
 
+def _orb_down_bars():
+    start = datetime(2026, 12, 21, 9, 15, tzinfo=IST)
+    bars = []
+    for i in range(3):
+        bars.append(Bar(start + timedelta(minutes=5 * i), 100, 100.5, 98, 99, 10000))
+    bars.append(Bar(start + timedelta(minutes=15), 99, 99.2, 98.6, 98.9, 9000))
+    bars.append(Bar(start + timedelta(minutes=20), 98.8, 99.0, 96.0, 96.5, 25000))
+    return bars
+
+
 def _closed_at(bars):
     return bars[-1].ts + timedelta(minutes=5)
 
@@ -269,11 +279,12 @@ def test_paper_session_can_buy_banknifty_monthly_put(tmp_db):
     session = PaperSession(paper=PaperBroker(100_000), journal=journal)
     seed_common_paper_contracts(session.instruments)
     bars = _orb_bars()
+    index_bars = _orb_down_bars()
     symbol = "NFO:BANKNIFTY26DEC52000PE"
     snap = session.step(
-        now=_closed_at(bars),
-        bars_by_symbol={symbol: bars, "NSE:NIFTY BANK": bars, "NSE:NIFTY 50": bars},
-        prices={symbol: book(103.5, ts=_closed_at(bars)), "NSE:NIFTY BANK": 52040.0, "NSE:NIFTY 50": 25728.55},
+        now=_closed_at(index_bars),
+        bars_by_symbol={symbol: bars, "NSE:NIFTY BANK": index_bars, "NSE:NIFTY 50": index_bars},
+        prices={symbol: book(103.5, ts=_closed_at(index_bars)), "NSE:NIFTY BANK": 52040.0, "NSE:NIFTY 50": 25728.55},
         report=_option_report(change=-0.8),
     )
     assert snap["trades_today"] == 1
@@ -309,9 +320,10 @@ def test_paper_session_opens_three_fno_trades_in_parallel(tmp_db):
         prices=prices,
         report=_option_report(change=0.0),
     )
-    assert snap["trades_today"] == 3
+    assert snap["trades_today"] == 2
     held = {pos.instrument for pos in session.paper.positions()}
-    assert held == set(symbols)
+    assert held == {"NFO:NIFTY26D2225750CE", "NFO:BANKNIFTY26DEC52000CE"}
+    assert "NFO:NIFTY26D2225750PE" not in held
     assert snap["status"] == "in_trade"
 
 

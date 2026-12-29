@@ -51,12 +51,14 @@ def test_mtf_uptrend_prefers_ce_and_downtrend_prefers_pe():
     assert down["prefer"] == "PE"
 
 
-def test_afternoon_plan_blocks_the_wrong_side():
+def test_afternoon_plan_keeps_both_sides_open():
     plan = ChartAnalyst().plan(_trend_bars(up=True), _trend_bars(up=False))
+    assert plan["nifty"]["prefer"] == "CE"
+    assert plan["banknifty"]["prefer"] == "PE"
     assert side_allowed(plan, "NFO:NIFTY26D2225750CE") is True
-    assert side_allowed(plan, "NFO:NIFTY26D2225750PE") is False
+    assert side_allowed(plan, "NFO:NIFTY26D2225750PE") is True
     assert side_allowed(plan, "NFO:BANKNIFTY26DEC52000PE") is True
-    assert side_allowed(plan, "NFO:BANKNIFTY26DEC52000CE") is False
+    assert side_allowed(plan, "NFO:BANKNIFTY26DEC52000CE") is True
 
 
 def _report(change=0.0):
@@ -237,7 +239,7 @@ def test_afternoon_session_takes_ce_when_mtf_is_bullish(tmp_db):
     assert all("FUT" not in pos.instrument for pos in session.paper.positions())
 
 
-def test_afternoon_session_blocks_pe_when_mtf_is_bullish(tmp_db):
+def test_afternoon_session_does_not_buy_pe_on_bullish_index_chart(tmp_db):
     session = PaperSession(paper=PaperBroker(100_000), journal=PaperJournal(tmp_db))
     _seed_futures(session.instruments)
     seed_common_paper_contracts(session.instruments)

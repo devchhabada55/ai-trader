@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from trader.agents.chart import ChartAnalyst, side_allowed
+from trader.agents.chart import ChartAnalyst
 from trader.agents.pipeline import ResearchPipeline
 from trader.backtest.costs import apply_slippage
 from trader.clock import get_clock, now_ist
@@ -51,7 +51,7 @@ from trader.strategy.regime import (
     effective_option_regime,
     refresh_regime_from_bars,
 )
-from trader.strategy.setups import Bar, SetupEngine
+from trader.strategy.setups import Bar, SetupEngine, UnderlyingSignal
 
 log = logging.getLogger(__name__)
 _ACTIVE_PAPER_LOOP: "PaperSession | None" = None
@@ -490,45 +490,40 @@ class PaperSession:
                 report["afternoon_plan"] = afternoon_plan
         candidates = []
         observed_signals: set[tuple[str, str, str]] = set()
-        for instrument, bars in bars_by_symbol.items():
-            if instrument in held or instrument in INDEX_SPOTS:
+        first_trade = self.journal.count_entries(today) == 0
+        underlying_signals: dict[str, list[UnderlyingSignal]] = {}
+        for instrument in self._scan_option_symbols(bars_by_symbol, prices):
+            if instrument in held:
                 continue
-            if not str(instrument).startswith("NFO:"):
-                continue
-            if "FUT" in str(instrument) or not (
-                str(instrument).endswith("CE") or str(instrument).endswith("PE")
-            ):
-                continue
-            if afternoon_plan and not side_allowed(afternoon_plan, instrument):
-                audit("paper_skip", {"instrument": instrument, "reasons": ["afternoon MTF plan blocked this side"]})
-                self._record_signal(
-                    today=today,
-                    now=now,
-                    instrument=instrument,
-                    strategy=None,
-                    signal_bar_ts=bars[-1].ts.isoformat() if bars else None,
-                    prices=prices,
-                    regime=regime,
-                    status="rejected",
-                    reason="afternoon MTF plan blocked this side",
-                )
-                continue
-            if len(bars) < 4:
+            spot = BANKNIFTY if option_underlying(instrument) == "BANKNIFTY" else NIFTY
+            spot_bars = bars_by_symbol.get(spot) or []
+            if len(spot_bars) < 4:
                 continue
             effective_regime = effective_option_regime(regime, afternoon_plan, instrument)
-            first_trade = self.journal.count_entries(today) == 0
-            try:
-                proposals = self.setups.evaluate(
-                    instrument, bars, effective_regime, now=now, book="index_option"
+            if spot not in underlying_signals:
+                vwap_bars, _vwap_ok = self._futures_vwap_bars(option_underlying(instrument), bars_by_symbol, now)
+                underlying_signals[spot] = self.setups.evaluate_underlying(
+                    spot,
+                    spot_bars,
+                    effective_regime,
+                    now=now,
+                    vwap_bars=vwap_bars,
                 )
-            except ValidationError as exc:
-                log.warning("paper_proposal_invalid instrument=%s error=%s", instrument, exc)
-                audit("paper_skip", {"instrument": instrument, "reasons": [str(exc)]})
+            entry = self._option_entry_price(instrument, prices, bars_by_symbol.get(instrument) or [])
+            if entry is None:
                 continue
-            for proposal in proposals:
+            for signal in underlying_signals[spot]:
+                if signal.direction != self._direction_of(instrument):
+                    continue
+                try:
+                    proposal = self.setups.option_proposal(instrument, entry, signal, spot, now)
+                except ValidationError as exc:
+                    log.warning("paper_proposal_invalid instrument=%s error=%s", instrument, exc)
+                    audit("paper_skip", {"instrument": instrument, "reasons": [str(exc)]})
+                    continue
                 key = self._signal_key(instrument, proposal.setup)
                 observed_signals.add(key)
-                ok, reasons, packet = evaluate_quality(proposal, report, bars, first_trade)
+                ok, reasons, packet = evaluate_quality(proposal, report, spot_bars, first_trade)
                 if not ok:
                     audit("paper_skip", {"instrument": instrument, "reasons": reasons, "setup": proposal.setup})
                     self._record_signal(
@@ -536,7 +531,7 @@ class PaperSession:
                         now=now,
                         instrument=instrument,
                         strategy=proposal.setup,
-                        signal_bar_ts=bars[-1].ts.isoformat(),
+                        signal_bar_ts=spot_bars[-1].ts.isoformat(),
                         prices=prices,
                         regime=effective_regime,
                         status="rejected",
@@ -549,7 +544,7 @@ class PaperSession:
                         "nifty": (afternoon_plan.get("nifty") or {}).get("prefer"),
                         "banknifty": (afternoon_plan.get("banknifty") or {}).get("prefer"),
                     }
-                candidates.append((proposal, packet, bars, effective_regime))
+                candidates.append((proposal, packet, spot_bars, effective_regime))
         # Clear previously active signals that are no longer firing.
         self._active_signals.intersection_update(observed_signals)
         if not candidates:
@@ -1344,7 +1339,6 @@ class PaperSession:
                 for pos in self.paper.positions()
             )
             diagnostics: list[dict[str, Any]] = []
-            chosen: list[dict] = []
             nifty_rows = [
                 row
                 for row in rows
@@ -1356,44 +1350,69 @@ class PaperSession:
             ]
             bank_rows = [row for row in rows if str(row.get("tradingsymbol") or "").startswith("BANKNIFTY")]
             if nifty_spot > 0:
-                chosen.extend(
-                    pick_affordable(
-                        nifty_rows,
-                        prices,
-                        nifty_spot,
-                        option_types=("CE", "PE"),
-                        size_factor=size_factor,
-                        cash=self.paper.cash,
-                        used_open_risk=used_open_risk,
-                        now=ts,
-                        diagnostics=diagnostics,
-                    )
+                pick_affordable(
+                    nifty_rows,
+                    prices,
+                    nifty_spot,
+                    option_types=("CE", "PE"),
+                    size_factor=size_factor,
+                    cash=self.paper.cash,
+                    used_open_risk=used_open_risk,
+                    now=ts,
+                    diagnostics=diagnostics,
                 )
             if bank_spot > 0:
-                chosen.extend(
-                    pick_affordable(
-                        bank_rows,
-                        prices,
-                        bank_spot,
-                        option_types=("CE", "PE"),
-                        size_factor=size_factor,
-                        cash=self.paper.cash,
-                        used_open_risk=used_open_risk,
-                        now=ts,
-                        diagnostics=diagnostics,
-                    )
+                pick_affordable(
+                    bank_rows,
+                    prices,
+                    bank_spot,
+                    option_types=("CE", "PE"),
+                    size_factor=size_factor,
+                    cash=self.paper.cash,
+                    used_open_risk=used_open_risk,
+                    now=ts,
+                    diagnostics=diagnostics,
                 )
             self._selected_contracts = diagnostics
             kv_set(f"paper_selection_{today.isoformat()}", diagnostics)
-            load_symbols = list(dict.fromkeys([option_instrument(row) for row in chosen] + held))
-            for symbol in load_symbols:
-                token = self.instruments.token_for(symbol)
-                if token is None:
-                    log.warning("Missing option token for %s", symbol)
-                    continue
-                self._store_candles(symbol, token, start, end, bars_by_symbol)
         except Exception as exc:
             log.warning("Option market load failed: %s", exc)
+
+    def _scan_option_symbols(
+        self,
+        bars_by_symbol: dict[str, list[Bar]],
+        prices: dict[str, Any],
+    ) -> list[str]:
+        symbols: list[str] = []
+        for row in self._selected_contracts:
+            if not row.get("selected"):
+                continue
+            symbol = str(row.get("instrument") or "")
+            if symbol:
+                symbols.append(symbol)
+        if not symbols:
+            for symbol in list(bars_by_symbol) + list(prices):
+                text = str(symbol)
+                if not text.startswith("NFO:") or "FUT" in text:
+                    continue
+                if text.endswith("CE") or text.endswith("PE"):
+                    symbols.append(text)
+        return list(dict.fromkeys(symbols))
+
+    def _option_entry_price(
+        self,
+        instrument: str,
+        prices: dict[str, Any],
+        option_bars: list[Bar],
+    ) -> float | None:
+        quote = parse_quote(prices.get(instrument))
+        if quote.ask is not None and quote.ask > 0:
+            return float(quote.ask)
+        if quote.last is not None and quote.last > 0:
+            return float(quote.last)
+        if option_bars:
+            return float(option_bars[-1].close)
+        return None
 
     def _direction_of(self, instrument: str) -> str:
         upper = instrument.upper()

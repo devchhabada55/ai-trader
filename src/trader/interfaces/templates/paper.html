@@ -30,8 +30,8 @@
       <p>Regime: <strong>{{ snap.regime.regime }}</strong>{% if snap.regime.nifty_change_pct is not none %} ({{ snap.regime.nifty_change_pct }}%){% endif %}</p>
     {% endif %}
     {% if snap.afternoon_plan %}
-      <p>Afternoon plan: Nifty <strong>{{ snap.afternoon_plan.nifty.prefer }}</strong> · Bank Nifty <strong>{{ snap.afternoon_plan.banknifty.prefer }}</strong></p>
-      <p class="muted">Source {{ snap.afternoon_plan.source }} · slot {{ snap.afternoon_plan.slot }}</p>
+      <p>Afternoon chart bias: Nifty <strong>{{ snap.afternoon_plan.nifty.prefer }}</strong> · Bank Nifty <strong>{{ snap.afternoon_plan.banknifty.prefer }}</strong></p>
+      <p class="muted">Both CE and PE stay open. The index chart setup chooses the side. Source {{ snap.afternoon_plan.source }} · slot {{ snap.afternoon_plan.slot }}</p>
     {% else %}
       <p class="muted">Until 11:30 IST the engine chases morning momentum. After 11:30 it reads 5/10/15-minute charts.</p>
     {% endif %}
