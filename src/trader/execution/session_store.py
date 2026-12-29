@@ -13,6 +13,7 @@ from trader.db import get_conn, init_db
 class SessionStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path
+        self._status_cache: dict | None = None
         init_db(path)
 
     def save(self, access_token: str, user_id: str | None, login_at: datetime | None = None) -> datetime:
@@ -32,26 +33,42 @@ class SessionStore:
                 """,
                 (user_id, encrypt_text(access_token), login.isoformat(), expires.isoformat()),
             )
+        self._status_cache = {
+            "logged_in": True,
+            "user_id": user_id,
+            "login_at": login.isoformat(),
+            "expires_at": expires.isoformat(),
+        }
         return expires
 
     def load(self) -> dict | None:
         with get_conn(self.path) as conn:
             row = conn.execute("SELECT * FROM sessions WHERE id=1").fetchone()
         if not row:
+            self._status_cache = {"logged_in": False}
             return None
         expires = datetime.fromisoformat(row["expires_at"])
         if not get_clock().token_valid(expires):
+            self._status_cache = {"logged_in": False}
             return None
-        return {
+        payload = {
             "user_id": row["user_id"],
             "access_token": decrypt_text(row["access_token_enc"]),
             "login_at": row["login_at"],
             "expires_at": row["expires_at"],
         }
+        self._status_cache = {
+            "logged_in": True,
+            "user_id": payload["user_id"],
+            "login_at": payload["login_at"],
+            "expires_at": payload["expires_at"],
+        }
+        return payload
 
     def clear(self) -> None:
         with get_conn(self.path) as conn:
             conn.execute("DELETE FROM sessions")
+        self._status_cache = {"logged_in": False}
 
     def status(self) -> dict:
         session = self.load()
@@ -63,3 +80,8 @@ class SessionStore:
             "login_at": session["login_at"],
             "expires_at": session["expires_at"],
         }
+
+    def cached_status(self) -> dict:
+        if self._status_cache is None:
+            return {"logged_in": False}
+        return dict(self._status_cache)

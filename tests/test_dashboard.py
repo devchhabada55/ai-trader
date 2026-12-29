@@ -25,6 +25,18 @@ def test_health_open(tmp_db, monkeypatch):
     assert res.json()["ok"] is True
 
 
+def test_health_does_not_build_paper_snapshot(tmp_db, monkeypatch):
+    client, _ = _client(tmp_db, monkeypatch)
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("health must not build a paper snapshot")
+
+    monkeypatch.setattr("trader.paper.session.PaperSession.snapshot", boom)
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+
 def test_login_page_renders(tmp_db, monkeypatch):
     client, _ = _client(tmp_db, monkeypatch)
     res = client.get("/login")

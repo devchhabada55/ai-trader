@@ -26,6 +26,7 @@ from trader.ops.pipeline import TradingPipeline
 from trader.ops.scheduler import refresh_news
 from trader.paper.account import initialize_paper_account
 from trader.paper.session import PaperSession
+from trader.paper.status import describe_status
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 security = HTTPBasic(auto_error=False)
@@ -91,6 +92,11 @@ def create_app(
     trade.paper_session = paper
     app.state.paper = paper
     app.state.pipeline = trade
+    try:
+        kill.active()
+        store.status()
+    except Exception:
+        pass
     if start_paper_loop is None:
         start_paper_loop = os.getenv("PAPER_SESSION_ENABLED", "true").lower() not in {"0", "false", "no"}
     if start_paper_loop and settings.paper.enabled:
@@ -123,17 +129,20 @@ def create_app(
 
     @app.get("/health")
     def health():
-        snap = paper.snapshot()
+        # Render HTTP health checks fail the deploy if this takes more than 5 seconds.
+        status_name = str(paper.status or "idle")
+        copy = describe_status(status_name, paper.last_error)
+        trade_date = paper._trade_date or paper.calendar.session_date().isoformat()
         return {
             "ok": True,
-            "kill": kill.active(),
-            "session": store.status(),
+            "kill": kill.cached_active(),
+            "session": store.cached_status(),
             "paper": {
-                "status": snap["status"],
-                "status_title": snap.get("status_title"),
-                "trade_date": snap["trade_date"],
-                "trades_today": snap["trades_today"],
-                "pnl_today": snap["pnl_today"],
+                "status": status_name,
+                "status_title": copy["status_title"],
+                "trade_date": trade_date,
+                "trades_today": None,
+                "pnl_today": None,
             },
         }
 
